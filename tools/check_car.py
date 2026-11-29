@@ -456,4 +456,5 @@ def main():
 
 
 if __name__ == '__main__':
+    m.safe_output()
     sys.exit(main())
