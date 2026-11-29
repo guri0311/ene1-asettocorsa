@@ -47,6 +47,20 @@ ELEVATION = [(m, round(z - _DRIFT * m / LAP_M, 2)) for m, z in ELEVATION_RAW]
 # シケイン (R9.5 から R20 まで) の範囲 [m]
 CHICANE = (5095, 5167)
 
+# カーブ: 図の Curve Radius の範囲 [m] と半径 [m] (suzuka-sim.js の CORNERS と同じ)
+CORNERS = [
+    (353, 454, 100, '1コーナー'), (487, 621, 60, '2コーナー'), (783, 852, 70, 'S字'), (880, 971, 70, 'S字'),
+    (1044, 1139, 75, 'S字'), (1190, 1295, 85, 'S字'), (1295, 1341, 70, 'S字'), (1410, 1521, 77.5, '逆バンク'),
+    (1556, 1661, 210, 'ダンロップ'), (1678, 1728, 130, 'ダンロップ'), (1748, 1842, 200, 'ダンロップ'),
+    (1995, 2012, 15, 'デグナー 1 つ目'), (2147, 2184, 25, 'デグナー 2 つ目'), (2453, 2519, 110, 'ヘアピン手前'),
+    (2601, 2659, 20, 'ヘアピン'), (2795, 2869, 200, '200R'), (2871, 2933, 120, '200R'), (2965, 3109, 300, '200R'),
+    (3150, 3345, 250, 'スプーン手前'), (3483, 3547, 60, 'スプーン'), (3547, 3634, 200, 'スプーン'),
+    (3634, 3725, 60, 'スプーン'), (3725, 3757, 100, 'スプーン'), (3757, 3814, 200, 'スプーン'),
+    (3862, 4186, 1000, 'バックストレート'), (4653, 4704, 85, '130R'), (4713, 4876, 340, '130R'),
+    (5033, 5095, 250, 'シケイン手前'), (5095, 5107, 9.5, 'シケイン'), (5140, 5167, 20, 'シケイン'),
+    (5198, 5313, 115, '最終コーナー'), (5317, 5452, 250, '最終コーナー'),
+]
+
 
 def interp(table, x):
     """表 [(x, y), ...] を直線でつなぐ。範囲の外は端の値（AC の lut と同じ）"""
@@ -468,7 +482,7 @@ class ACCar:
 
 
 def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_decel=2.5, chicane_kmh=40.0,
-                accel=1.0, dt=0.01, coast_below_grade=None, current_model=None):
+                accel=1.0, dt=0.01, coast_below_grade=None, current_model=None, record=False):
     """作った AC のデータを、鈴鹿シミュと同じ運転 (全開、ブレーキは最後のシケインだけ) で走らせる。
     cruise_kmh より速くならないようにアクセルを戻す (鈴鹿シミュの「平らな所で保つ速さ」と同じ考え方)。
     current_model に鈴鹿シミュの値 (dict) を渡すと、AC が出した力をモーターのモデルで出すのに要る
@@ -497,6 +511,7 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
         fuel = 0.0
         rpm_gas = 0.0
         mah = 0.0
+        trace = []
         while d < LAP_M:
             grade = grade_at(d)
             cos_t = 1 / math.sqrt(1 + grade * grade)
@@ -545,7 +560,9 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
             d += ds
             t += dt
             top = max(top, v * 3.6)
-        results.append({'lapS': t, 'fuelL': fuel, 'rpmGas': rpm_gas, 'mAh': mah})
+            if record:
+                trace.append((d, v))
+        results.append({'lapS': t, 'fuelL': fuel, 'rpmGas': rpm_gas, 'mAh': mah, 'trace': trace})
         t_all += t
     return {'laps': results, 'topKmh': top, 'rho': rho, 'totalS': t_all, 'massEff': m_eff, 'ratio': ratio}
 
