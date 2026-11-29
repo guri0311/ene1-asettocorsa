@@ -17,6 +17,16 @@ AC の物理を読み解いて書き直した公開のコード（projectd-core�
 
 import math
 import os
+import sys
+
+
+def safe_output():
+    """Windows のコンソールなど、日本語を書けない出力先でも止まらないようにする (書けない文字は ? にする)"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors='replace')
+        except (AttributeError, ValueError):
+            pass
 
 G = 9.81
 LAP_M = 5807

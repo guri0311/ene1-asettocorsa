@@ -8,19 +8,70 @@
 - **3 輪は横に 0.45g で内側の前輪が浮く**（後ろが重いので、タイヤが滑るより先に転ぶ）。鈴鹿シミュの速さのままだと、2コーナー・デグナー・ヘアピン・シケインは図の半径より大きく回らないと転ぶ（[下の表](#3-輪の転びやすさと小回り)）
 - 燃料計を**電池の残りの目安**にした（1L = 100mAh、満タン 38L = 3800mAh）
 - ギア（ドリブン 60T・66T・72T・78T）をセットアップで選べる
+- **Windows と Ubuntu（Proton）で入れられる**。Windows は `install_windows.bat` をダブルクリックするだけ（Python は要らない）
 
-Ubuntu で AC を動かす手順は [todateman/AssettoCorsaMod_Ubuntu](https://github.com/todateman/AssettoCorsaMod_Ubuntu) を参考にした。このリポジトリは、その手順で AC と Content Manager（CM）が動いている前提。
+Ubuntu で AC を動かす手順は [todateman/AssettoCorsaMod_Ubuntu](https://github.com/todateman/AssettoCorsaMod_Ubuntu) を参考にした。Ubuntu では、その手順で AC と Content Manager（CM）が動いている前提。
 
 ## 入れ方
 
-### 1. 準備
+AC の車には 3D モデル（`.kn5`）と音（`.bank`）が要る。これは作っていないので、自分の AC に入っている車から借りる。入れるスクリプトが、借りる車のファイルを Ene-1 の車のフォルダにコピーする。借りた車のファイルは読むだけで、変えない。借りたファイルはこのリポジトリには入れない（AC の車のファイルは配ってはいけないので、自分の PC の中でだけコピーする）。
+
+| 借りる車の例 | フォルダ名 | メモ |
+|---|---|---|
+| Abarth 500 EsseEsse | `abarth500` | AC に最初から入っている。どの AC でも使える |
+| EV カート（[tfuruha/gokart_ev](https://github.com/tfuruha/gokart_ev)） | `gokart_ev` | 「Ene-1 のような EV カート」の MOD（無料）。大きさが近い |
+| Formula Student UCM 2016 | `ucm_2016` | AssettoCorsaMod_Ubuntu で使っている電動の FSAE の MOD（無料） |
+
+### Windows
+
+準備:
+
+- Steam 版の AC と Content Manager（CM。[acstuff.club/app](https://acstuff.club/app)。なくても走れるが、あると便利）
+  - CM を最初に開いたときは、AC のフォルダ（`C:\Program Files (x86)\Steam\steamapps\common\assettocorsa`）が入っていればそのままでよい。プラグインの **7-Zip** を入れておくと、コース MOD（`.7z`・`.rar`）を CM にドラッグ＆ドロップで入れられる
+- 鈴鹿サーキットのフルコースのコース MOD（例: `rt_suzuka`。`assettocorsa\content\tracks\` に置く）
+- Python は要らない（Windows に最初から入っている PowerShell で動く）
+
+手順:
+
+1. このリポジトリの GitHub のページで、緑の **Code** → **Download ZIP** を押して取ってくる。ZIP を右クリック →「すべて展開」（git を使うなら `git clone https://github.com/guri0311/ene1-asettocorsa.git`）
+2. 展開したフォルダの **`install_windows.bat`** をダブルクリックする
+   - AC のフォルダは Steam（レジストリと Steam のライブラリ）から自動で探す。見つからないときは場所を聞かれる（Steam で Assetto Corsa を右クリック → 管理 → ローカルファイルを閲覧 で開くフォルダ）
+   - 借りられる車の一覧が出るので、借りる車のフォルダ名を入れて Enter（何も入れずに Enter なら `abarth500`）
+3. 「入れました」と出たら、何かキーを押して閉じる。`assettocorsa\content\cars\ene1_kv40` ができている
+
+うまくいかないとき:
+
+- 「Windows によって PC が保護されました」と出たら「詳細情報」→「実行」、「発行元を確認できませんでした」と出たら「実行」を押す。ZIP を展開する前に、ZIP を右クリック → プロパティ →「許可する」にチェックしておくと出にくい
+- AC が `C:\Program Files (x86)` の中にあって、コピーで「アクセスが拒否されました」と出たら、`install_windows.bat` を右クリック →「管理者として実行」
+- 入れたあと AC が落ちる・ずっと後ろを向くなどは、下の「[Windows で AC がうまく動かないとき](#windows-で-ac-がうまく動かないとき)」
+
+コマンドで指定するとき（展開したフォルダを開き、エクスプローラーのアドレス欄に `cmd` と入れて Enter すると、そのフォルダでコマンドプロンプトが開く）:
+
+```bat
+install_windows.bat -Donor abarth500
+```
+
+| 付けるもの | すること |
+|---|---|
+| `-Donor 車のフォルダ名` | 3D モデルと音を借りる車（付けないと聞かれる） |
+| `-SoundDonor 車のフォルダ名` | 音だけ別の車から借りる |
+| `-AC "フォルダ"` | AC のフォルダ（assettocorsa）を指定する |
+| `-ListDonors` | 借りられる車の一覧を出す |
+| `-Remove` | 入れた Ene-1 の車を消す（このスクリプトで入れた車だけ。前のバージョンの 4 輪の車 `ene1_kv40_4w` も） |
+| `-DryRun` | 何をするかだけ表示して、ファイルは変えない |
+| `-SkinFromDonor` | 借りる車の最初のスキンの絵もコピーする |
+
+中身は [`tools/install_car.ps1`](tools/install_car.ps1)（PowerShell）。Python がある人は、下の Ubuntu と同じ `tools/install_car.py` も使える（`python3` の代わりに `py`）。
+
+### Ubuntu（Proton）
+
+準備:
 
 - AC と CM が動くこと（[AssettoCorsaMod_Ubuntu](https://github.com/todateman/AssettoCorsaMod_Ubuntu) の Step 1〜6.5）
 - 鈴鹿サーキットのフルコースのコース MOD（同じく Step 7。例: `rt_suzuka`）
 - Python 3（Ubuntu には最初から入っている）
-- Windows の人は、下の「[Windows で入れる場合](#windows-で入れる場合)」も読む
 
-### 2. このリポジトリを取ってくる
+このリポジトリを取ってくる:
 
 ```bash
 git clone https://github.com/guri0311/ene1-asettocorsa.git
@@ -30,23 +81,13 @@ git clone https://github.com/guri0311/ene1-asettocorsa.git
 cd ene1-asettocorsa
 ```
 
-### 3. 3D モデルと音を借りる車を選ぶ
-
-AC の車には 3D モデル（`.kn5`）と音（`.bank`）が要る。これは作っていないので、自分の AC に入っている車から借りる。借りられる車の一覧:
+借りられる車の一覧:
 
 ```bash
 python3 tools/install_car.py --list-donors
 ```
 
-| 借りる車の例 | フォルダ名 | メモ |
-|---|---|---|
-| Abarth 500 EsseEsse | `abarth500` | AC に最初から入っている。どの AC でも使える |
-| EV カート（[tfuruha/gokart_ev](https://github.com/tfuruha/gokart_ev)） | `gokart_ev` | 「Ene-1 のような EV カート」の MOD（無料）。大きさが近い |
-| Formula Student UCM 2016 | `ucm_2016` | AssettoCorsaMod_Ubuntu で使っている電動の FSAE の MOD（無料） |
-
-借りた車のファイルは読むだけで、変えない。借りたファイルはこのリポジトリには入れない（AC の車のファイルは配ってはいけないので、自分の PC の中でだけコピーする）。
-
-### 4. AC に入れる
+AC に入れる:
 
 ```bash
 python3 tools/install_car.py --donor abarth500
@@ -56,9 +97,9 @@ python3 tools/install_car.py --donor abarth500
 - `content/cars/ene1_kv40` ができる
 - 音だけ別の車から借りるなら `--sound-donor 車のフォルダ名`
 - 何をするかだけ見るなら `--dry-run`。消すときは `--remove`（このスクリプトで入れた車だけを消す。前のバージョンの 4 輪の車 `ene1_kv40_4w` も消す）
-- 別の車から借り直すときは、もう一度 `--donor` を付けて動かす（前に借りたファイルは消して入れ直す。自分で足したスキンは残す）
+- 別の車から借り直すときは、もう一度 `--donor` を付けて動かす（前に借りたファイルは消して入れ直す。自分で足したスキンは残す。Windows の `install_windows.bat` も同じ）
 
-### 5. 走る
+### 走る（Windows・Ubuntu 共通）
 
 1. CM の **Drive** → **Quick Race**（相手 0 台、1 周）か **Practice**
 2. 車: **Ene-1 KV-40**、コース: 鈴鹿のフルコース
@@ -67,29 +108,14 @@ python3 tools/install_car.py --donor abarth500
 
 ### スクリプトを使わずに手で入れる場合
 
-1. `content/cars/ene1_kv40` を AC の `content/cars/` にコピーする
+1. このリポジトリの `content/cars/ene1_kv40` を AC の `content/cars/`（Windows なら `assettocorsa\content\cars\`）にコピーする
 2. 借りる車のフォルダから、次をコピーする
    - いちばん大きい 3D モデル（たいてい `車の名前.kn5`）→ 名前を `ene1_kv40.kn5` に変える
    - `collider.kn5`、`body_shadow.png`、`tyre_0_shadow.png`〜`tyre_3_shadow.png`（あれば）
    - `driver_base_pos.knh` と `animations` フォルダ（なければ `data/driver3d.ini` を消す。ドライバーなしになる）
 3. 音: CM で **Content** → **Cars** → Ene-1 の車 → 下のメニューの **Replace sound** で、借りる車を選ぶ（AC は音がないと動かない）
 
-### Windows で入れる場合
-
-上の手順と同じ。違うところだけ書く。
-
-- AC は Steam 版、CM は公式サイト（acstuff.ru/app）から取ってくる。CM を最初に開いたとき、AC のフォルダ（`C:\Program Files (x86)\Steam\steamapps\common\assettocorsa`）が入っていればそのままでよい。プラグインは **7-Zip** を入れておくと、コース MOD（`.7z`・`.rar`）を CM にドラッグ＆ドロップで入れられる
-- Python は python.org から入れる。入れるときに「Add python.exe to PATH」にチェックする
-- Git がなければ、GitHub の **Code** → **Download ZIP** で取ってきて展開する
-- コマンドプロンプトでは `python3` の代わりに `py` を使い、`/` の代わりに `\` を使う
-
-```bash
-py tools\install_car.py --donor abarth500
-```
-
-- AC のフォルダは `C:\Program Files (x86)\Steam` から自動で探す。Steam のライブラリを別のドライブに置いているときは `--ac "D:\SteamLibrary\steamapps\common\assettocorsa"` のように指定する
-
-### Windows でうまく動かないとき
+### Windows で AC がうまく動かないとき
 
 Windows のノートパソコン（Intel Arc A550M）で実際に起きて、直したもの。Ene-1 の車ではなく、AC と Windows の側の問題なので、ほかの車でも同じことが起きる。
 
@@ -138,7 +164,8 @@ Windows のノートパソコン（Intel Arc A550M）で実際に起きて、直
 | シケイン | 9.5〜20m | 40km/h | 28m 以上 |
 
 - ほかのカーブは図の半径のままで転ばない（スプーンは 56km/h で 55m 要り、図の 60m に収まる。130R は 64km/h で 72m 要り、図の 85m に収まる）
-- 鈴鹿シミュは「ブレーキは最後のシケインだけ。ほかのカーブは図より大きく回るので減速しない」と考えている。この重さの配分だと、デグナー 2 つ目は 69m、2コーナーは 64m 要るので、コースの幅の中では回れないかもしれない。AC で試して、回れないところは手前でアクセルを戻すか、ブレーキで速さを落とす（そのぶん 1 周は遅くなる）
+- チームはブレーキを使わない（最後のシケインだけ）ので、カーブの速さは高いまま。アクセルを戻しても、平らな所では 100m で 3.5km/h くらいしか落ちない。転ばないためには、表の半径より大きく回るしかない。デグナー 2 つ目の 69m、2コーナーの 64m は、コースの幅の中では回れないかもしれない。AC で試せる
+- **値を確かめたい**: ブレーキを使わずにシケインを 40km/h で曲がっているなら、走行ラインの半径を 20m くらい（図の R20、見積もり）として横 0.63g になる。この値（0.45g で転ぶ）だと転ぶはず。前後の重さが逆（前 6.2 : 後 3.8）なら転び始めは 0.73g で、40km/h のシケイン（17m 要る）やデグナー 2 つ目（43m 要る）と合う
 - 前が重いほど・重心が低いほど・トレッドが広いほど転びにくい（前 4.5 : 後 5.5 なら 0.53g）
 - `python3 tools/check_car.py` の結果にも出る
 
@@ -245,6 +272,8 @@ python3 tools/build_car.py --set cdA=0.04 --out /tmp/ene1_cars
 python3 tools/check_car.py --set cdA=0.04 --cars /tmp/ene1_cars
 ```
 
+Windows では、Python（[python.org](https://www.python.org/downloads/)）を入れて、`python3` の代わりに `py` で動かす（例: `py tools\build_car.py`、`py tools\check_car.py`）。AC に入れ直すのは `install_windows.bat` でよい。
+
 鈴鹿シミュ（ene1 リポジトリ）の値を変えたら、ここも合わせる（逆も）。
 
 ## しくみ
@@ -282,7 +311,7 @@ ini は ASCII だけで書き、コメントは行の頭に `;` で書く（AC �
 
 チームに確かめたいこと。分かったら `tools/build_car.py` の値を変える。
 
-1. **カーブでの実際の速さ**（3 輪の転ぶ計算では、鈴鹿シミュの速さのままだと 2コーナー・デグナー・ヘアピン・スプーン・シケインで転ぶ。実際には手前で速さを落としているか。落とすなら鈴鹿シミュの運転も変える）
+1. **前後の重さの配分は「前 3.8 : 後 6.2」（前が軽い）で合っているか**（ブレーキを使わずにシケインを 40km/h で曲がれるなら、転び始めは 0.6g くらいはあるはずで、前 6.2 : 後 3.8 なら合う。ドライバーが乗った状態で、体重計を 3 つ使って測るとはっきりする）
 2. **タイヤのグリップ**（転がり抵抗の少ないタイヤは、ふつうのタイヤより滑りやすい）
 3. **空気抵抗と転がり抵抗の実測**（鈴鹿シミュと共通の質問）
 4. **コントローラーがモーターに流せる電流の上限**（鈴鹿シミュと共通。発進の力が決まる）
@@ -299,8 +328,10 @@ tools/build_car.py            値 (PARAM_TABLE) から、上の車のデータ�
 tools/ene1model.py            鈴鹿サーキットのコース・モーター・電池・鈴鹿シミュの計算 (ene1 の suzuka-sim.js を書き直したもの)、
                               AC と同じ式で走らせる計算、AC の ini と lut の読み取り
 tools/check_car.py            データを確かめる (ファイルの形・値・鈴鹿シミュとの比べ)
-tools/install_car.py          AC に入れる (3D モデルと音をほかの車から借りる)
-tools/test_install.py         install_car.py を作りものの AC のフォルダで確かめる
+tools/install_car.py          AC に入れる (3D モデルと音をほかの車から借りる。Ubuntu・Windows)
+tools/install_car.ps1         AC に入れる (install_car.py と同じことをする PowerShell 版。Windows で Python なし)
+install_windows.bat           Windows で install_car.ps1 を動かす (ダブルクリック)
+tools/test_install.py         入れるスクリプト (Python 版・PowerShell 版) を作りものの AC のフォルダで確かめる
 .github/workflows/check.yml   push と PR のたびに上の確認を回す
 ```
 
@@ -322,7 +353,8 @@ python3 tools/test_install.py
 
 - `build_car.py --check`: `content/cars/` が `tools/build_car.py` の値で作ったものと同じか（手で直したり、作り直し忘れたりしていないか）
 - `check_car.py`: 要るファイルがあるか、ini と lut の書き方、値（重さ・タイヤの荷重・重心の高さ・ばね・ハンドル・ブレーキ・CdA・Crr・ギア比・規則の寸法など）、AC と同じ式で鈴鹿を走らせて鈴鹿シミュと 1% 以内で合うか、3 輪の転びやすさ
-- `test_install.py`: `install_car.py` が 3D モデル・ドライバー・音を正しく借りるか、借りた車のファイルを変えないか、ほかの人の車を上書きしないか
+- `test_install.py`: 入れるスクリプトが 3D モデル・ドライバー・音を正しく借りるか、借りた車のファイルを変えないか、ほかの人の車を上書きしないか。`--installer powershell`（Windows PowerShell 5.1）、`--installer pwsh`（PowerShell 7）を付けると、PowerShell 版（`install_car.ps1`）を同じように確かめる
+- Windows（GitHub の Windows のマシン）でも、上の 3 つと、PowerShell 版（5.1 と 7）、`install_windows.bat` から動くかを確かめる
 
 Windows の AC（1.16.4）で、鈴鹿（`rt_suzuka`）に入れて走り出せるところまでは確かめた（3D モデルと音は Abarth 500 から借りた）。1 周のタイムや燃料の減り方を AC の中で測るのは、まだしていない。走らせておかしなところがあれば教えてほしい。
 
