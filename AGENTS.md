@@ -1,0 +1,32 @@
+# AGENTS.md — このリポジトリで作業する AI エージェントへ
+
+Claude Code・Antigravity など、どのエージェントもまずこれと [README.md](README.md) を読む。
+
+## このリポジトリ
+
+Ene-1 KV-40 の車を Assetto Corsa（AC）で走らせる car mod（物理データだけ）。車とレースの値は [guri0311/ene1](https://github.com/guri0311/ene1) の鈴鹿シミュ（`tools/suzuka_sim/suzuka-sim.js`）が元で、向こうの `docs/HANDOVER.md` に前提と出どころがある。
+
+## ユーザー（チーム）とのやりとり
+
+- 返事は必ず日本語。むずかしい言葉や略語を避け、やさしい言葉で、結論から書く
+- 車・部品・規則についての事実は、チームに確かめてから決める。分からない値は「見積もり」と書き、README の「答えを待っている質問」に足す
+- 作業が終わったら、何をしたか・何を確かめたか（テストの結果）・残っていることを短く伝える
+
+## 変えるときの決まり
+
+- `content/cars/` の ini・lut は手で直さない。`tools/build_car.py` の `PARAM_TABLE` を変えて `python3 tools/build_car.py` で作り直す（CI の `build_car.py --check` が、手で直したものを見つける）
+- 値には出どころ（チーム・資料・写真・見積もり）を付ける。README の「値と出どころ」の表も直す
+- 鈴鹿シミュと同じ値・式を変えたら、ene1 リポジトリの鈴鹿シミュも合わせる（`tools/ene1model.py` は向こうを書き直したもの）
+- 書き出す ini は ASCII だけ、`KEY=VALUE`（空白なし）、コメントは行の頭の `;`。値の後ろにコメントを書かない、行に `[` を書かない（AC の読み取りでおかしくなる）
+- 変えたら `python3 tools/build_car.py --check`、`python3 tools/check_car.py`、`python3 tools/test_install.py` を回す。テストを飛ばしたり消したりして通さない
+- 結果（1 周のタイムなど）が変わったら、README の表も直す
+
+## リポジトリに入れてはいけないもの
+
+- AC やほかの MOD の車のファイル（`.kn5`、`.bank`、`.knh`、`.ksanim`、`data.acd`、借りた車のスキン）。配ってはいけない。`tools/install_car.py` は自分の PC の中でだけコピーする（`.gitignore` 済み）
+- 大会の規則書の PDF、車の写真、チーム名・ドライバー名・メールアドレスなどの個人の情報
+
+## マージ
+
+- 「マージして」と言われたら: PR を作る → CI（check）が ✅ になるのを待つ → マージする。言われていないのに PR を作ったりマージしたりしない
+- コミットのメッセージは日本語 1 行で「〜する」「〜を追加」の形

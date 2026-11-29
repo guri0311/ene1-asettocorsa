@@ -1,0 +1,8 @@
+# AC の ini・lut・json は LF のまま (tools/build_car.py が書いたものと 1 バイトずつ比べるため)
+* text=auto eol=lf
+*.ini text eol=lf
+*.lut text eol=lf
+*.rto text eol=lf
+*.json text eol=lf
+*.py text eol=lf
+*.md text eol=lf

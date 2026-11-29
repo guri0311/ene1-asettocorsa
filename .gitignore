@@ -1,0 +1,19 @@
+# Python のキャッシュ
+__pycache__/
+*.pyc
+
+# AC のほかの車から借りるファイル (配ってはいけないので、リポジトリには入れない。
+# tools/install_car.py が自分の PC の AC のフォルダの中でだけコピーする)
+*.kn5
+*.knh
+*.ksanim
+*.bank
+*.acd
+content/cars/*/sfx/
+content/cars/*/animations/
+content/cars/*/texture/
+content/cars/*/*_shadow.png
+
+# エディタ
+.vscode/
+.idea/
