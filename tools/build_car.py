@@ -1,0 +1,998 @@
+#!/usr/bin/env python3
+"""Ene-1 KV-40 の Assetto Corsa car mod のデータを作る
+
+使い方:
+  python3 tools/build_car.py                          content/cars/ に 2 台分 (3 輪と 4 輪) を書き出す
+  python3 tools/build_car.py --set cdA=0.04           値を変えて作り直す (名前は下の PARAMS)
+  python3 tools/build_car.py --list                   値と出どころの一覧を出す
+  python3 tools/build_car.py --check                  リポジトリの content/cars/ が、いまの値で作ったものと同じか確かめる (CI 用)
+
+値の多くは、guri0311/ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim/suzuka-sim.js) と同じ。
+鈴鹿シミュの値を変えたら、ここも合わせる。3D モデルは作らない (tools/install_car.py でほかの車から借りる)。
+
+書き出す ini と lut は ASCII だけで、コメントは行の頭の ';' にする (AC の読み取りに合わせる。
+値の後ろにコメントを書くと、ファイル名に空白が付くことがある)。
+"""
+
+import argparse
+import filecmp
+import json
+import math
+import os
+import shutil
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ene1model as m  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# ---------------------------------------------------------------------------
+#  値 (名前、値、単位、出どころ、説明)
+#   出どころ: チーム = チームから聞いた値 / 資料 = 規則書・メーカーの特性図 / 写真 = 車の写真から /
+#            見積もり = 仮の値 (実測で置き換える)。鈴鹿シミュと同じ値は、向こうの DEFAULTS と同じ出どころ
+PARAM_TABLE = [
+    # ---- 鈴鹿シミュと同じ値 (車と電池) ----
+    ('massKg', 70.0, 'kg', 'チーム', '総重量 (ドライバー込み)'),
+    ('crr', 0.003, '', '見積もり', '転がり抵抗係数 (上位チーム並み)'),
+    ('cdA', 0.05, 'm2', '見積もり', '空気抵抗係数 x 前面投影面積 (上位チーム並み、写真からは 0.04〜0.06)'),
+    ('tireDiameterM', 0.50, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 20x1.75、ETRTO 47-406)'),
+    ('tyrePressureBar', 4.9, 'bar', 'チーム', 'タイヤの空気圧'),
+    ('driveTeeth', 25, '', 'チーム', 'ドライブスプロケットの歯数'),
+    ('drivenTeeth', 60, '', 'チーム', 'ドリブンスプロケットの歯数'),
+    ('chainEff', 0.97, '', '見積もり', 'チェーンの効率'),
+    ('ctrlEff', 0.97, '', '見積もり', 'コントローラーの効率'),
+    ('motorMaxA', 30.0, 'A', '見積もり', 'コントローラーがモーターに流す電流の上限 (発進の力を決める)'),
+    ('maxDuty', 0.98, '', '見積もり', 'コントローラーが出せる電圧の割合'),
+    ('fieldMin', 0.75, '', '見積もり', '可変界磁で弱められる下限 (回転数は約 1.33 倍まで)'),
+    ('fieldLoss', 2.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合'),
+    ('series', 20, '本', 'チーム', '電池の直列の数'),
+    ('parallel', 2, '本', 'チーム', '電池の並列の数'),
+    ('cellMah', 1900.0, 'mAh', '見積もり', '電池 1 本の容量 (エネループ スタンダードの最小容量)'),
+    ('cellOhm', 0.020, 'ohm', 'チーム', '電池 1 本の内部抵抗'),
+    ('maxCurrentA', 10.0, 'A', 'チーム', '電池から取る電流の上限 (ブレーカー 10A)'),
+    ('airDensity', 1.2, 'kg/m3', '見積もり', '空気の密度。AC を 20C で走らせたときに、この密度と同じ空気抵抗になるように Cd を合わせる'),
+    # ---- AC のためだけの値 ----
+    ('acBatteryUsed', 0.40, '', '見積もり',
+     'AC のモーターの力を決める電池の状態 (使った割合)。0.40 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (7:00) と同じになる'),
+    ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
+    ('frontalAreaM2', 0.35, 'm2', '写真', '前面投影面積 (0.3〜0.4)。CdA は変えずに Cd を決めるのに使う'),
+    ('wheelbaseM', 1.40, 'm', '見積もり', 'ホイールベース (規則は 1.0m 以上)'),
+    ('frontTrackM', 0.58, 'm', '見積もり', '前のトレッド (車の幅 0.6m 前後から。規則は 0.38m 以上)'),
+    ('rearTrack4wM', 0.40, 'm', '見積もり', '4 輪の車の後ろのトレッド (細く絞った尾部から)'),
+    ('cgHeightM', 0.24, 'm', '見積もり', '重心の高さ (寝た姿勢のドライバーが重さの 8 割)'),
+    ('frontWeight', 0.58, '', '見積もり', '前輪にかかる重さの割合'),
+    ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
+    ('rearHubKg', 3.0, 'kg', '見積もり', '後輪 1 本ぶんのばね下の重さ (スプロケット込み)'),
+    ('frontWheelInertia', 0.040, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (20 インチのホイールとタイヤ)'),
+    ('rearWheelInertia', 0.050, 'kg*m2', '見積もり', '後輪 1 本の回転の慣性モーメント (スプロケット込み)'),
+    ('motorInertia', 0.003, 'kg*m2', '見積もり', 'モーターの回転子の慣性モーメント (AC で安定するように少し大きめ)'),
+    ('tyreRate', 70000.0, 'N/m', '見積もり', 'タイヤ 1 本の縦のばね (4.9bar の 47mm 幅のタイヤ)'),
+    ('tyreMuY', 0.85, '', '見積もり', 'タイヤの横のグリップ (摩擦係数)'),
+    ('tyreMuX', 0.90, '', '見積もり', 'タイヤの前後のグリップ (摩擦係数)'),
+    ('frontRideHz', 3.9, 'Hz', '見積もり', '前のばねの固有振動数 (ばねの硬さをこれと重さから決める。実車はほとんどばねがない硬い車)'),
+    ('rearRideHz', 4.2, 'Hz', '見積もり', '後ろのばねの固有振動数'),
+    ('steerLockDeg', 180.0, 'deg', '見積もり', 'ハンドルを片側に切れる角度'),
+    ('steerRatio', 9.0, '', '見積もり', 'ステアリングのギア比 (180 / 9 = 前輪は最大 20 度)'),
+    ('brakeTorqueNm', 90.0, 'N*m', '見積もり', 'ブレーキの強さ (AC の MAX_TORQUE。全体で約 1g まで止まれる)'),
+    ('brakeFront', 0.65, '', '見積もり', '前輪のブレーキの割合'),
+]
+PARAMS = {k: v for k, v, *_ in PARAM_TABLE}
+
+# 作る車: 3 輪 (前 2・後 1。後輪は AC では 2 本を 2cm 離して並べて 1 本に見立てる) と 4 輪
+CARS = [
+    {
+        'id': 'ene1_kv40', 'layout': '3w', 'screen': 'Ene-1 KV-40 3W', 'short': 'KV-40 3W',
+        'skin': 'default', 'skin_name': 'Ene-1 KV-40 3W',
+        'note': '3 輪 (前 2 輪で曲がり、後ろ 1 輪をチェーンで駆動)。AC では後輪を 2 本 (2cm 離す) に分けて 1 本に見立てる',
+    },
+    {
+        'id': 'ene1_kv40_4w', 'layout': '4w', 'screen': 'Ene-1 KV-40 4W', 'short': 'KV-40 4W',
+        'skin': 'default', 'skin_name': 'Ene-1 KV-40 4W',
+        'note': '4 輪 (前 2 輪で曲がり、後ろ 2 輪を駆動)',
+    },
+]
+
+# 3 輪の車で、1 本の後輪を見立てる 2 本の間隔 [m]
+REAR_TRACK_3W = 0.02
+
+# AC の空気の密度は気温で決まり (1.2922 - 0.0041 x 気温)、エンジン (ここではモーター) のトルクにも
+# 密度 x 0.8263 が掛かる。20C でトルクの係数がちょうど 1 になるので、AC は 20C で走らせる前提にし、
+# そのときの空気抵抗が鈴鹿シミュ (airDensity) と同じになるように Cd を合わせる
+AC_TEMP_C = 20.0
+AC_RHO = 1.2922 - 0.0041 * AC_TEMP_C
+
+HEADER = (
+    '; Ene-1 KV-40 for Assetto Corsa - generated by tools/build_car.py\n'
+    '; Do not edit this file by hand: change the values in tools/build_car.py and run it again.\n'
+)
+
+
+def fmt(x, nd=6):
+    """数字を短く書く (末尾の 0 を取る)"""
+    if isinstance(x, int):
+        return str(x)
+    s = f'{x:.{nd}f}'
+    if '.' in s:
+        s = s.rstrip('0').rstrip('.')
+    return '0' if s in ('-0', '') else s
+
+
+def vec(*xs, nd=5):
+    return ','.join(fmt(x, nd) for x in xs)
+
+
+def ini_text(sections, comment=None):
+    """[(section, [(key, value) or (';', comment)])] から ini の文字列を作る"""
+    out = [HEADER]
+    if comment:
+        for line in comment.strip('\n').split('\n'):
+            out.append(f'; {line}\n' if line else ';\n')
+    for name, items in sections:
+        out.append(f'\n[{name}]\n')
+        for k, v in items:
+            if k == ';':
+                out.append(f'; {v}\n')
+            else:
+                out.append(f'{k}={v}\n')
+    text = ''.join(out)
+    text.encode('ascii')  # ASCII 以外が混ざっていたらここで止める
+    return text
+
+
+def lut_text(rows, nd=4):
+    return ''.join(f'{fmt(x, 3)}|{fmt(y, nd)}\n' for x, y in rows)
+
+
+# ---------------------------------------------------------------------------
+#  計算
+
+def sim_params(P):
+    """鈴鹿シミュのモデルに渡す値"""
+    return {
+        'massKg': P['massKg'], 'crr': P['crr'], 'cdA': P['cdA'], 'airDensity': P['airDensity'],
+        'tireDiameterM': P['tireDiameterM'], 'gearRatio': P['drivenTeeth'] / P['driveTeeth'],
+        'chainEff': P['chainEff'], 'ctrlEff': P['ctrlEff'], 'motorMaxA': P['motorMaxA'], 'maxDuty': P['maxDuty'],
+        'fieldMin': P['fieldMin'], 'fieldLoss': P['fieldLoss'], 'series': int(P['series']),
+        'parallel': int(P['parallel']), 'cellMah': P['cellMah'], 'cellOhm': P['cellOhm'],
+        'maxCurrentA': P['maxCurrentA'],
+    }
+
+
+def motor_torque_curve(P):
+    """全開のときのモーター軸のトルク x チェーンの効率 [N*m] を、モーターの回転数 [rpm] ごとに。
+    鈴鹿シミュの drive() で、電池を acBatteryUsed だけ使った状態の電圧で計算する。
+    AC の power.lut はこの値 (駆動系の損失を引いたトルク。AC の駆動系には効率の項がない)"""
+    sp = dict(m.SIM_DEFAULTS)
+    sp.update(sim_params(P))
+    sp['freezeBatteryAt'] = P['acBatteryUsed']
+    bat = m.Battery(sp)
+    rw = sp['tireDiameterM'] / 2
+    ratio = sp['gearRatio']
+
+    def torque(rpm):
+        w = rpm * 2 * math.pi / 60
+        v = w / ratio * rw
+        f = m.drive(1e9, v, 0.0, bat, sp, sp['maxCurrentA'])['force']
+        return f * rw / ratio
+
+    grid = list(range(0, 2050, 10)) + list(range(2050, 2300, 2)) + list(range(2300, 2601, 50))
+    pts = [(float(r), torque(r)) for r in grid]
+    # 0 になってから先は端の点だけ残す
+    last_nonzero = max(i for i, (_, t) in enumerate(pts) if t > 1e-6)
+    pts = pts[:last_nonzero + 2] + [pts[-1]]
+    return simplify(pts, 0.004)
+
+
+def simplify(pts, tol):
+    """折れ線の点を、直線でつないだときのずれが tol 以下になるまで減らす (Ramer-Douglas-Peucker)"""
+    if len(pts) <= 2:
+        return pts
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    worst, idx = -1.0, 0
+    for i in range(1, len(pts) - 1):
+        x, y = pts[i]
+        yl = y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+        e = abs(y - yl)
+        if e > worst:
+            worst, idx = e, i
+    if worst <= tol:
+        return [pts[0], pts[-1]]
+    left = simplify(pts[:idx + 1], tol)
+    right = simplify(pts[idx:], tol)
+    return left[:-1] + right
+
+
+def geometry(P, layout):
+    """重さの配分・ばね・車高の計算 (タイヤ 1 本ずつ)"""
+    g = m.G
+    hub_f = P['frontHubKg']
+    if layout == '3w':
+        hub_r = P['rearHubKg'] / 2              # 1 本の後輪を 2 本に分ける
+        rear_track = REAR_TRACK_3W
+        tyre_rate_r = P['tyreRate'] / 2
+        inertia_r = P['rearWheelInertia'] / 2
+        width_r = 0.047 / 2
+    else:
+        hub_r = P['rearHubKg']
+        rear_track = P['rearTrack4wM']
+        tyre_rate_r = P['tyreRate']
+        inertia_r = P['rearWheelInertia']
+        width_r = 0.047
+    body = P['massKg'] - 2 * hub_f - 2 * hub_r
+    # AC の CG_LOCATION はばね上 (ばね下を除いた車体) の前後の配分。ばね下も入れた全体で frontWeight になるようにする
+    cg_location = (P['massKg'] * P['frontWeight'] - 2 * hub_f) / body
+    sprung_f = body * cg_location / 2 * g               # ばねが支える重さ (AC のタイヤ 1 本) [N]
+    sprung_r = body * (1 - cg_location) / 2 * g
+    load_f = sprung_f + hub_f * g                       # タイヤにかかる重さ (AC のタイヤ 1 本) [N]
+    load_r = sprung_r + hub_r * g
+    r = P['tireDiameterM'] / 2
+    # ばね (ホイールレート) = ばね上の重さ x (2 pi x 固有振動数)^2
+    spring_f = round(sprung_f / g * (2 * math.pi * P['frontRideHz']) ** 2, -1)
+    spring_r = round(sprung_r / g * (2 * math.pi * P['rearRideHz']) ** 2, -1)
+
+    def basey(load, sprung, k_tyre, k_spring):
+        # 重心の高さ = つぶれたタイヤの半径 - BASEY - ばねの縮み (ROD_LENGTH = 0)
+        return (r - load / k_tyre) - sprung / k_spring - P['cgHeightM']
+
+    def damp(k, mass, zeta):
+        return 2 * zeta * math.sqrt(k * mass)
+
+    return {
+        'body': body, 'cg_location': cg_location, 'hub_f': hub_f, 'hub_r': hub_r, 'rear_track': rear_track,
+        'load_f': load_f, 'load_r': load_r, 'sprung_f': sprung_f, 'sprung_r': sprung_r,
+        'tyre_rate_f': P['tyreRate'], 'tyre_rate_r': tyre_rate_r, 'spring_f': spring_f, 'spring_r': spring_r,
+        'inertia_f': P['frontWheelInertia'], 'inertia_r': inertia_r, 'width_f': 0.047, 'width_r': width_r,
+        'basey_f': basey(load_f, sprung_f, P['tyreRate'], spring_f),
+        'basey_r': basey(load_r, sprung_r, tyre_rate_r, spring_r),
+        'static_f': sprung_f / spring_f, 'static_r': sprung_r / spring_r,
+        'damp_bump_f': damp(spring_f, sprung_f / g, 0.5), 'damp_reb_f': damp(spring_f, sprung_f / g, 0.65),
+        'damp_bump_r': damp(spring_r, sprung_r / g, 0.5), 'damp_reb_r': damp(spring_r, sprung_r / g, 0.65),
+        'tyre_damp_f': damp(P['tyreRate'], hub_f, 0.25), 'tyre_damp_r': damp(tyre_rate_r, hub_r, 0.25),
+    }
+
+
+# ---------------------------------------------------------------------------
+#  ファイルごとの中身
+
+def car_ini(P, car, geo, consumption):
+    full_l = P['parallel'] * P['cellMah'] / P['batteryGaugeMahPerL']
+    h = P['cgHeightM']
+    return ini_text([
+        ('HEADER', [('VERSION', '1')]),
+        ('INFO', [('SCREEN_NAME', car['screen']), ('SHORT_NAME', car['short'])]),
+        ('BASIC', [
+            (';', 'The 3D model is borrowed from another car (tools/install_car.py); its origin is put on the ground.'),
+            ('GRAPHICS_OFFSET', vec(0, -h, 0)),
+            ('GRAPHICS_PITCH_ROTATION', '0'),
+            (';', f'Total mass with the driver, kg. Body {fmt(geo["body"], 2)} kg + unsprung masses.'),
+            ('TOTALMASS', fmt(P['massKg'], 3)),
+            (';', 'Box size for the inertia of the body (width, height, length), m.'),
+            ('INERTIA', vec(0.45, 0.30, 2.20)),
+        ]),
+        ('GRAPHICS', [
+            ('DRIVEREYES', vec(0, 0.30, -0.35)),
+            ('ONBOARD_EXPOSURE', '30'),
+            ('OUTBOARD_EXPOSURE', '30'),
+            ('ON_BOARD_PITCH_ANGLE', '-3'),
+            ('BUMPER_CAMERA_POS', vec(0, 0.10, 1.05)),
+            ('BUMPER_CAMERA_PITCH', '0'),
+            ('BONNET_CAMERA_POS', vec(0, 0.35, 0.40)),
+            ('BONNET_CAMERA_PITCH', '-3'),
+            ('CHASE_CAMERA_PITCH', '0'),
+            ('MIRROR_POSITION', vec(0, 0.40, 0.30)),
+            ('VIRTUAL_MIRROR_ENABLED', '1'),
+            ('SHAKE_MUL', '1'),
+            ('USE_ANIMATED_SUSPENSIONS', '0'),
+            (';', 'The fuel gauge is used as a battery gauge (1 L = '
+                  f'{fmt(P["batteryGaugeMahPerL"])} mAh).'),
+            ('FUEL_LIGHT_MIN_LITERS', fmt(round(full_l * 0.1, 1))),
+        ]),
+        ('CONTROLS', [
+            ('FFMULT', '4'),
+            ('STEER_ASSIST', '1'),
+            (';', 'Steering wheel lock from centre to one side, deg. Front wheels turn lock / ratio at most.'),
+            ('STEER_LOCK', fmt(P['steerLockDeg'])),
+            ('STEER_RATIO', fmt(P['steerRatio'])),
+            (';', 'Rack travel per degree of front wheel angle: steering arm 0.07 m x pi / 180.'),
+            ('LINEAR_STEER_ROD_RATIO', fmt(0.07 * math.pi / 180, 6)),
+        ]),
+        ('FUEL', [
+            (';', f'Battery gauge: 1 L = {fmt(P["batteryGaugeMahPerL"])} mAh, full = '
+                  f'{fmt(P["parallel"] * P["cellMah"])} mAh.'),
+            (';', 'AC burns rpm x gas x CONSUMPTION / 1000 L per second. CONSUMPTION is chosen so that one'),
+            (';', 'full-throttle lap of Suzuka uses as much as the Suzuka simulation (an approximation).'),
+            ('CONSUMPTION', fmt(consumption, 7)),
+            ('FUEL', fmt(full_l, 2)),
+            ('MAX_FUEL', fmt(full_l, 2)),
+        ]),
+        ('FUEL_EXT', [
+            (';', 'The "fuel" is electric charge: almost no mass.'),
+            ('KG_PER_LITER', '0.0001'),
+        ]),
+        ('FUELTANK', [('POSITION', vec(0, -0.10, -0.30))]),
+        ('RIDE', [
+            ('PICKUP_FRONT_HEIGHT', fmt(-(h - 0.05), 3)),
+            ('PICKUP_REAR_HEIGHT', fmt(-(h - 0.05), 3)),
+        ]),
+        ('PIT_STOP', [
+            ('TYRE_CHANGE_TIME_SEC', '10'),
+            ('FUEL_LITER_TIME_SEC', '0.5'),
+            ('BODY_REPAIR_TIME_SEC', '2'),
+            ('ENGINE_REPAIR_TIME_SEC', '2'),
+            ('SUSP_REPAIR_TIME_SEC', '2'),
+        ]),
+    ], comment=f'{car["note_en"]}')
+
+
+def engine_ini(P, coast_torque):
+    return ini_text([
+        ('HEADER', [
+            ('VERSION', '1'),
+            ('POWER_CURVE', 'power.lut'),
+            ('COAST_CURVE', 'FROM_COAST_REF'),
+        ]),
+        ('ENGINE_DATA', [
+            ('ALTITUDE_SENSITIVITY', '0'),
+            (';', 'Motor rotor inertia, kg m2.'),
+            ('INERTIA', fmt(P['motorInertia'])),
+            (';', 'Motor rpm. The torque curve reaches zero before the limiter.'),
+            ('LIMITER', '2600'),
+            ('LIMITER_HZ', '30'),
+            (';', 'Kept very low: below MINIMUM AC pushes the "engine" with 15 Nm to keep it idling.'),
+            ('MINIMUM', '20'),
+        ]),
+        ('COAST_REF', [
+            (';', 'Motor drag when coasting (iron loss and bearings, about 10 W at 1780 rpm).'),
+            ('RPM', '1780'),
+            ('TORQUE', fmt(coast_torque, 4)),
+            ('NON_LINEARITY', '0'),
+        ]),
+        ('COAST_DATA', [
+            (';', 'Obsolete section, kept like the Kunos sample car.'),
+            ('COAST0', '0'),
+            ('COAST1', '0'),
+            ('COAST', '0'),
+        ]),
+        ('COAST_CURVE', [
+            (';', 'Obsolete section, kept like the Kunos sample car.'),
+            ('FILENAME', 'coast.lut'),
+        ]),
+        ('DAMAGE', [
+            ('TURBO_BOOST_THRESHOLD', '10'),
+            ('TURBO_DAMAGE_K', '0'),
+            ('RPM_THRESHOLD', '3000'),
+            ('RPM_DAMAGE_K', '0'),
+        ]),
+    ], comment=(
+        'Electric motor Mitsuba M1048 (24 V) with automatic advance and field weakening, modelled as an engine.\n'
+        'power.lut = full-throttle motor torque x chain efficiency at the battery state used by the AC model\n'
+        '(see acBatteryUsed in tools/build_car.py). Battery current limit 10 A (breaker).'))
+
+
+def drivetrain_ini(P, layout):
+    ratio = P['drivenTeeth'] / P['driveTeeth']
+    spool = layout == '3w'
+    return ini_text([
+        ('HEADER', [('VERSION', '3')]),
+        ('TRACTION', [('TYPE', 'RWD')]),
+        ('GEARS', [
+            (';', 'Single fixed ratio: chain from the motor to the rear wheel.'),
+            ('COUNT', '1'),
+            (';', 'The real car has no reverse; this one is only to get unstuck in AC.'),
+            ('GEAR_R', '-1'),
+            ('GEAR_1', '1'),
+            (';', f'Sprockets {P["driveTeeth"]}T -> {P["drivenTeeth"]}T. Other ratios in final.rto.'),
+            ('FINAL', fmt(ratio, 4)),
+        ]),
+        ('DIFFERENTIAL', [
+            (';', 'Locked: the two rear wheels of the 3W car act as one wheel.' if spool
+             else 'Open differential.'),
+            ('POWER', '1' if spool else '0'),
+            ('COAST', '1' if spool else '0'),
+            ('PRELOAD', '0'),
+        ]),
+        ('GEARBOX', [
+            ('CHANGE_UP_TIME', '100'),
+            ('CHANGE_DN_TIME', '100'),
+            ('AUTO_CUTOFF_TIME', '0'),
+            ('SUPPORTS_SHIFTER', '0'),
+            ('VALID_SHIFT_RPM_WINDOW', '3000'),
+            ('CONTROLS_WINDOW_GAIN', '0.4'),
+            ('INERTIA', '0.002'),
+        ]),
+        ('CLUTCH', [
+            (';', 'There is no clutch on the real car. Keep it closed (auto clutch off) for direct drive.'),
+            ('MAX_TORQUE', '15'),
+        ]),
+        ('AUTOCLUTCH', [
+            ('UPSHIFT_PROFILE', 'NONE'),
+            ('DOWNSHIFT_PROFILE', 'NONE'),
+            ('USE_ON_CHANGES', '0'),
+            ('MIN_RPM', '30'),
+            ('MAX_RPM', '120'),
+        ]),
+        ('AUTOBLIP', [
+            ('ELECTRONIC', '0'),
+            ('POINT_0', '10'),
+            ('POINT_1', '150'),
+            ('POINT_2', '180'),
+            ('LEVEL', '0'),
+        ]),
+        ('AUTO_SHIFTER', [
+            (';', 'Only one forward gear: the automatic gearbox only has to engage it.'),
+            ('UP', '2500'),
+            ('DOWN', '50'),
+            ('SLIP_THRESHOLD', '1.1'),
+            ('GAS_CUTOFF_TIME', '0.1'),
+        ]),
+        ('DAMAGE', [('RPM_WINDOW_K', '100')]),
+    ])
+
+
+def suspension_section(P, geo, front, layout):
+    if front:
+        track, basey, hub, spring = P['frontTrackM'], geo['basey_f'], geo['hub_f'], geo['spring_f']
+        bump, reb, static = geo['damp_bump_f'], geo['damp_reb_f'], geo['static_f']
+        steer_z = 0.07
+        kp_top_z, kp_bot_z = -0.0085, 0.0085   # キャスター約 6 度
+    else:
+        track, basey, hub, spring = geo['rear_track'], geo['basey_r'], geo['hub_r'], geo['spring_r']
+        bump, reb, static = geo['damp_bump_r'], geo['damp_reb_r'], geo['static_r']
+        steer_z = -0.07
+        kp_top_z, kp_bot_z = 0.0, 0.0
+    inboard = 0.20 if front else 0.15
+    items = [
+        ('TYPE', 'DWB'),
+        (';', 'Wheel centre height relative to the CG, m.'),
+        ('BASEY', fmt(basey, 4)),
+        ('TRACK', fmt(track, 3)),
+        ('ROD_LENGTH', '0'),
+        ('HUB_MASS', fmt(hub, 3)),
+        ('RIM_OFFSET', '0'),
+        (';', 'Double wishbone points relative to the wheel centre (x inboard, y up, z forward), m.'),
+        ('WBCAR_TOP_FRONT', vec(inboard, 0.08, 0.08)),
+        ('WBCAR_TOP_REAR', vec(inboard, 0.08, -0.08)),
+        ('WBCAR_BOTTOM_FRONT', vec(inboard, -0.08, 0.08)),
+        ('WBCAR_BOTTOM_REAR', vec(inboard, -0.08, -0.08)),
+        ('WBTYRE_TOP', vec(0.03, 0.08, kp_top_z)),
+        ('WBTYRE_BOTTOM', vec(0.03, -0.08, kp_bot_z)),
+        ('WBCAR_STEER', vec(inboard, 0.0, steer_z)),
+        ('WBTYRE_STEER', vec(0.03, 0.0, steer_z)),
+        ('TOE_OUT', '0'),
+        ('STATIC_CAMBER', '0'),
+        (';', f'Wheel rate, N/m. Static compression {fmt(static * 1000, 1)} mm.'),
+        ('SPRING_RATE', fmt(spring, 1)),
+        ('PROGRESSIVE_SPRING_RATE', '0'),
+        ('BUMP_STOP_RATE', '50000'),
+        ('BUMPSTOP_UP', fmt(round(static + 0.025, 3))),
+        ('BUMPSTOP_DN', '0.03'),
+        ('PACKER_RANGE', fmt(round(static + 0.03, 3))),
+        ('DAMP_BUMP', fmt(round(bump), 0)),
+        ('DAMP_FAST_BUMP', fmt(round(bump * 0.5), 0)),
+        ('DAMP_FAST_BUMPTHRESHOLD', '0.1'),
+        ('DAMP_REBOUND', fmt(round(reb), 0)),
+        ('DAMP_FAST_REBOUND', fmt(round(reb * 0.5), 0)),
+        ('DAMP_FAST_REBOUNDTHRESHOLD', '0.1'),
+    ]
+    return items
+
+
+def suspensions_ini(P, geo, layout):
+    arb_f = 3000 if layout == '3w' else 2000
+    arb_r = 0 if layout == '3w' else 1000
+    rear_note = ('3W car: the single rear wheel is two wheels 2 cm apart, each with half of its mass, spring and tyre.'
+                 if layout == '3w' else '4W car.')
+    return ini_text([
+        ('HEADER', [('VERSION', '2')]),
+        ('BASIC', [
+            ('WHEELBASE', fmt(P['wheelbaseM'], 3)),
+            (';', f'Front share of the sprung mass (with the unsprung masses: {fmt(P["frontWeight"])}).'),
+            ('CG_LOCATION', fmt(geo['cg_location'], 4)),
+        ]),
+        ('ARB', [('FRONT', fmt(arb_f)), ('REAR', fmt(arb_r))]),
+        ('FRONT', suspension_section(P, geo, True, layout)),
+        ('REAR', [(';', rear_note)] + suspension_section(P, geo, False, layout)),
+        ('GRAPHICS_OFFSETS', [
+            ('WHEEL_LF', '0'), ('SUSP_LF', '0'), ('WHEEL_RF', '0'), ('SUSP_RF', '0'),
+            ('WHEEL_LR', '0'), ('SUSP_LR', '0'), ('WHEEL_RR', '0'), ('SUSP_RR', '0'),
+        ]),
+        ('DAMAGE', [
+            ('MIN_VELOCITY', '30'),
+            ('GAIN', '0.0002'),
+            ('MAX_DAMAGE', '0.02'),
+            ('DEBUG_LOG', '0'),
+        ]),
+    ], comment=(
+        f'Wheelbase {fmt(P["wheelbaseM"])} m, CG height {fmt(P["cgHeightM"])} m (estimates).\n{rear_note}'))
+
+
+def tyre_section(P, geo, front):
+    load = geo['load_f'] if front else geo['load_r']
+    return [
+        ('NAME', 'IRC EC-R 20x1.75'),
+        ('SHORT_NAME', 'ECR'),
+        ('WIDTH', fmt(geo['width_f'] if front else geo['width_r'], 4)),
+        ('RADIUS', fmt(P['tireDiameterM'] / 2, 4)),
+        (';', '406 mm bead seat; the Kunos guide adds one inch to the rim radius.'),
+        ('RIM_RADIUS', '0.2157'),
+        ('ANGULAR_INERTIA', fmt(geo['inertia_f'] if front else geo['inertia_r'], 4)),
+        ('DAMP', fmt(round(geo['tyre_damp_f'] if front else geo['tyre_damp_r']), 0)),
+        ('RATE', fmt(geo['tyre_rate_f'] if front else geo['tyre_rate_r'], 0)),
+        ('DY0', fmt(P['tyreMuY'], 3)),
+        ('DY1', '0'),
+        ('DX0', fmt(P['tyreMuX'], 3)),
+        ('DX1', '0'),
+        ('WEAR_CURVE', 'ecr_wear.lut'),
+        ('SPEED_SENSITIVITY', '0.002'),
+        ('RELAXATION_LENGTH', '0.04'),
+        (';', 'Rolling resistance force = load x 0.001 x (RR0 + RR1 x v^2): RR0 = Crr x 1000.'),
+        ('ROLLING_RESISTANCE_0', fmt(P['crr'] * 1000, 4)),
+        ('ROLLING_RESISTANCE_1', '0'),
+        ('ROLLING_RESISTANCE_SLIP', '0'),
+        ('FLEX', '0.0005'),
+        ('CAMBER_GAIN', '0.1'),
+        ('DCAMBER_0', '0.1'),
+        ('DCAMBER_1', '-0.8'),
+        ('FRICTION_LIMIT_ANGLE', '7'),
+        ('XMU', '0.25'),
+        (';', f'Pressures in psi ({fmt(P["tyrePressureBar"])} bar). Pressure does not change grip or rolling resistance.'),
+        ('PRESSURE_STATIC', fmt(round(P['tyrePressureBar'] * 14.5038))),
+        ('PRESSURE_SPRING_GAIN', '300'),
+        ('PRESSURE_FLEX_GAIN', '0'),
+        ('PRESSURE_RR_GAIN', '0'),
+        ('PRESSURE_D_GAIN', '0'),
+        ('PRESSURE_IDEAL', fmt(round(P['tyrePressureBar'] * 14.5038))),
+        (';', 'Reference load = static load of this tyre, N.'),
+        ('FZ0', fmt(round(load, 1), 1)),
+        ('LS_EXPY', '0.88'),
+        ('LS_EXPX', '0.88'),
+        ('DX_REF', fmt(P['tyreMuX'], 3)),
+        ('DY_REF', fmt(P['tyreMuY'], 3)),
+        ('FLEX_GAIN', '0.1'),
+        ('FALLOFF_LEVEL', '0.85'),
+        ('FALLOFF_SPEED', '2'),
+        ('CX_MULT', '1'),
+        ('RADIUS_ANGULAR_K', '0'),
+        ('BRAKE_DX_MOD', '0'),
+    ]
+
+
+def thermal_section():
+    return [
+        ('SURFACE_TRANSFER', '0.015'),
+        ('PATCH_TRANSFER', '0.00027'),
+        ('CORE_TRANSFER', '0.003'),
+        ('INTERNAL_CORE_TRANSFER', '0.005'),
+        ('FRICTION_K', '0.05'),
+        ('ROLLING_K', '0.1'),
+        (';', 'Grip does not depend on temperature (flat curve).'),
+        ('PERFORMANCE_CURVE', 'ecr_tcurve.lut'),
+        ('GRAIN_GAMMA', '1'),
+        ('GRAIN_GAIN', '0'),
+        ('BLISTER_GAMMA', '1'),
+        ('BLISTER_GAIN', '0'),
+        ('COOL_FACTOR', '2'),
+        ('SURFACE_ROLLING_K', '0.5'),
+    ]
+
+
+def tyres_ini(P, geo, layout):
+    note = ('3W car: each of the two rear tyres is half of the single rear tyre (rate, inertia, width, load).'
+            if layout == '3w' else '4W car.')
+    return ini_text([
+        ('HEADER', [('VERSION', '10')]),
+        ('COMPOUND_DEFAULT', [('INDEX', '0')]),
+        ('FRONT', tyre_section(P, geo, True)),
+        ('REAR', tyre_section(P, geo, False)),
+        ('THERMAL_FRONT', thermal_section()),
+        ('THERMAL_REAR', thermal_section()),
+    ], comment=f'Eco tyre IRC EC-R 20x1.75 (ETRTO 47-406), {fmt(P["tyrePressureBar"])} bar. Grip values are estimates.\n{note}')
+
+
+def body_cd(P):
+    """AC の Cd。AC を 20C で走らせたときに、空気抵抗が鈴鹿シミュ (CdA と airDensity) と同じになる値"""
+    return P['cdA'] * P['airDensity'] / AC_RHO / P['frontalAreaM2']
+
+
+def aero_ini(P):
+    span = 0.60
+    chord = P['frontalAreaM2'] / span
+    return ini_text([
+        ('HEADER', [('VERSION', '2')]),
+        ('WING_0', [
+            ('NAME', 'BODY'),
+            (';', f'Frontal area = CHORD x SPAN = {fmt(P["frontalAreaM2"])} m2. CdA = {fmt(P["cdA"])} m2 at air density '
+                  f'{fmt(P["airDensity"])}:'),
+            (';', f'Cd in body_cd.lut is scaled so that AC at {fmt(AC_TEMP_C)} C (air density {AC_RHO:.4f}) gives the same drag.'),
+            ('CHORD', fmt(chord, 5)),
+            ('SPAN', fmt(span, 3)),
+            ('POSITION', vec(0, 0, 0)),
+            ('LUT_AOA_CL', 'body_cl.lut'),
+            ('LUT_GH_CL', ''),
+            ('CL_GAIN', '1'),
+            ('LUT_AOA_CD', 'body_cd.lut'),
+            ('LUT_GH_CD', ''),
+            ('CD_GAIN', '1'),
+            ('ANGLE', '0'),
+            ('ZONE_FRONT_CL', '0'),
+            ('ZONE_FRONT_CD', '0'),
+            ('ZONE_REAR_CL', '0'),
+            ('ZONE_REAR_CD', '0'),
+            ('ZONE_LEFT_CL', '0'),
+            ('ZONE_LEFT_CD', '0'),
+            ('ZONE_RIGHT_CL', '0'),
+            ('ZONE_RIGHT_CD', '0'),
+        ]),
+    ], comment='CFRP cowl. Drag = 0.5 x air density x v^2 x Cd x area. No lift. Drive at 20 C in AC.')
+
+
+def brakes_ini(P):
+    return ini_text([
+        ('HEADER', [('VERSION', '1')]),
+        ('DATA', [
+            (';', 'Each front wheel gets MAX_TORQUE x FRONT_SHARE, each rear wheel MAX_TORQUE x (1 - FRONT_SHARE).'),
+            ('MAX_TORQUE', fmt(P['brakeTorqueNm'])),
+            ('FRONT_SHARE', fmt(P['brakeFront'])),
+            ('HANDBRAKE_TORQUE', '0'),
+            ('COCKPIT_ADJUSTABLE', '0'),
+            ('ADJUST_STEP', '1'),
+        ]),
+    ], comment='The team brakes only at the last chicane (40 km/h).')
+
+
+def electronics_ini():
+    return ini_text([
+        ('ABS', [
+            ('SLIP_RATIO_LIMIT', '0.1'), ('CURVE', ''), ('PRESENT', '0'), ('ACTIVE', '0'), ('RATE_HZ', '100'),
+        ]),
+        ('TRACTION_CONTROL', [
+            ('SLIP_RATIO_LIMIT', '0.1'), ('CURVE', ''), ('PRESENT', '0'), ('ACTIVE', '0'), ('RATE_HZ', '100'),
+            ('MIN_SPEED_KMH', '10'),
+        ]),
+    ])
+
+
+def setup_ini(P):
+    full_l = P['parallel'] * P['cellMah'] / P['batteryGaugeMahPerL']
+    p0 = round(P['tyrePressureBar'] * 14.5038)
+
+    def pressure(sec, name, x, y):
+        return (sec, [('SHOW_CLICKS', '0'), ('TAB', 'TYRES'), ('NAME', name), ('MIN', fmt(p0 - 30)),
+                      ('MAX', fmt(p0 + 30)), ('STEP', '1'), ('POS_X', x), ('POS_Y', y), ('HELP', f'HELP_{sec[-2:]}_PRESSURE')])
+
+    return ini_text([
+        ('DISPLAY_METHOD', [('SHOW_CLICKS', '1')]),
+        pressure('PRESSURE_LF', 'Pressure LF', '0', '2'),
+        pressure('PRESSURE_RF', 'Pressure RF', '1', '2'),
+        pressure('PRESSURE_LR', 'Pressure LR', '0', '4'),
+        pressure('PRESSURE_RR', 'Pressure RR', '1', '4'),
+        ('FINAL_GEAR_RATIO', [
+            (';', 'Driven sprocket. 66T and 72T are about as fast as 60T; 78T is 8-10 s slower but can'),
+            (';', 'restart on the Dunlop climb with a 30 A controller (Suzuka simulation).'),
+            ('RATIOS', 'final.rto'), ('NAME', 'Final Gear Ratio'), ('POS_X', '0.5'), ('POS_Y', '0'),
+            ('HELP', 'HELP_REAR_GEAR'),
+        ]),
+        ('FUEL', [
+            (';', f'Battery charge in units of {fmt(P["batteryGaugeMahPerL"])} mAh (full = {fmt(full_l)}).'),
+            ('SHOW_CLICKS', '0'), ('TAB', 'GENERIC'), ('NAME', 'Fuel'), ('MIN', '0'), ('MAX', fmt(full_l)),
+            ('STEP', '1'), ('POS_X', '0.5'), ('POS_Y', '0'), ('HELP', 'HELP_FUEL'),
+        ]),
+        ('FRONT_BIAS', [
+            ('SHOW_CLICKS', '0'), ('TAB', 'GENERIC'), ('NAME', 'Brake Bias'), ('MIN', '40'), ('MAX', '90'),
+            ('STEP', '1'), ('POS_X', '0.5'), ('POS_Y', '1'), ('HELP', 'HELP_BRAKE_BIAS'),
+        ]),
+    ])
+
+
+def final_rto(P):
+    rows = []
+    for teeth in (60, 66, 72, 78):
+        rows.append(f'{P["driveTeeth"]}//{teeth}|{teeth / P["driveTeeth"]:.4f}\n')
+    if P['drivenTeeth'] not in (60, 66, 72, 78):
+        rows.insert(0, f'{P["driveTeeth"]}//{P["drivenTeeth"]}|{P["drivenTeeth"] / P["driveTeeth"]:.4f}\n')
+    return ''.join(rows)
+
+
+def camera(pos, forward):
+    """位置と前の向きから、ini に書くカメラ (上の向きは前の向きに直交させる)"""
+    fx, fy, fz = forward
+    n = math.sqrt(fx * fx + fy * fy + fz * fz)
+    fx, fy, fz = fx / n, fy / n, fz / n
+    # 上 = (0,1,0) から前の向きの成分を引く
+    ux, uy, uz = -fy * fx, 1 - fy * fy, -fy * fz
+    nu = math.sqrt(ux * ux + uy * uy + uz * uz)
+    ux, uy, uz = ux / nu, uy / nu, uz / nu
+    return [('POSITION', vec(*pos)), ('FORWARD', vec(fx, fy, fz)), ('UP', vec(ux, uy, uz)),
+            ('FOV', '60'), ('EXPOSURE', '30'), ('EXTERNAL_SOUND', '1')]
+
+
+def cameras_ini():
+    return ini_text([
+        ('CAMERA_0', camera((0, 0.55, -1.40), (0, -0.15, 1))),
+        ('CAMERA_1', camera((-0.36, 0.20, 0.75), (0.08, -0.02, -1))),
+        ('CAMERA_2', camera((0, 0.12, 1.05), (0, -0.02, 1))),
+        ('CAMERA_3', camera((0.30, 0.25, -1.10), (-0.20, -0.05, 1))),
+    ], comment='Onboard cameras (F6), positions relative to the CG.')
+
+
+def lods_ini(car):
+    return ini_text([
+        ('COCKPIT_HR', [('DISTANCE_SWITCH', '6')]),
+        ('LOD_0', [
+            (';', 'Borrowed 3D model, copied and renamed by tools/install_car.py.'),
+            ('FILE', f'{car["id"]}.kn5'), ('IN', '0'), ('OUT', '2000'),
+        ]),
+    ])
+
+
+def driver3d_ini(P):
+    return ini_text([
+        ('MODEL', [('NAME', 'driver'), ('POSITION', vec(0, 0, 0))]),
+        ('STEER_ANIMATION', [
+            (';', 'Uses animations/steer.ksanim and driver_base_pos.knh of the borrowed 3D model.'),
+            ('NAME', 'steer.ksanim'), ('LOCK', fmt(P['steerLockDeg'])),
+        ]),
+        ('SHIFT_ANIMATION', [
+            ('BLEND_TIME', '100'), ('POSITIVE_TIME', '150'), ('STATIC_TIME', '10'), ('NEGATIVE_TIME', '150'),
+            ('PRELOAD_RPM', '2500'), ('INVERT_SHIFTING_HANDS', '0'),
+        ]),
+        ('HEAD_MOVEMENT', [
+            ('FILTER', '0.15'), ('MAX_G', '2'), ('ROLL_MAX_DEG', '-12'), ('PITCH_MAX_DEG', '-15'), ('YAW_MAX_DEG', '20'),
+        ]),
+    ])
+
+
+def colliders_ini():
+    return ini_text([
+        ('COLLIDER_0', [
+            (';', 'Box under the car (from the CG, m). Its bottom is 6 cm above the ground.'),
+            ('CENTRE', vec(0, -0.13, 0)),
+            ('SIZE', vec(0.50, 0.10, 1.50)),
+        ]),
+    ])
+
+
+def ai_ini():
+    return ini_text([
+        ('HEADER', [('VERSION', '3')]),
+        ('GEARS', [('UP', '2400'), ('DOWN', '100'), ('SLIP_THRESHOLD', '1.1'), ('GAS_CUTOFF_TIME', '0.1')]),
+        ('PEDALS', [('GASGAIN', '2'), ('BRAKE_HINT', '1'), ('TRAIL_HINT', '1')]),
+        ('STEER', [('STEER_GAIN', '2')]),
+        ('LOOKAHEAD', [('BASE', '15'), ('SPEED_GAIN', '0.12'), ('GAS_BRAKE_LOOKAHEAD', '0')]),
+        ('ULTRA_GRIP', [('VALUE', '1')]),
+        ('PHYSICS_HINTS', [('AERO_HINT', '1')]),
+    ])
+
+
+def sounds_ini():
+    return ini_text([
+        ('SKIDS', [('ENTRY_POINT', '0.45'), ('MIX_VOLUME', '0.6'), ('PITCH_BASE', '0.5'), ('PITCH_GAIN', '0.15')]),
+        ('WIND', [('SPEED_GAIN_0', '0.0005'), ('SPEED_GAIN_1', '0.0002'), ('VOLUME_GAIN', '0.8'),
+                  ('PITCH_REFERENCE', '40'), ('PITCH_GAIN', '0.3')]),
+        ('TYRE_ROLLING', [('SPEED_GAIN_0', '0.001'), ('SPEED_GAIN_1', '0.0001'), ('VOLUME_GAIN', '0.6'),
+                          ('PITCH_REFERENCE', '40'), ('PITCH_GAIN', '0.2')]),
+        ('BACKFIRE', [
+            (';', 'No backfire on an electric motor.'),
+            ('MAXGAS', '0'), ('MINRPM', '99999'), ('MAXRPM', '99999'), ('TRIGGERGAS', '1'),
+            ('VOLUME_IN', '0'), ('VOLUME_OUT', '0'), ('VOLUME_SCALE_OUT', '1'),
+        ]),
+        ('BODY_WORK', [('MIN', '0.2'), ('GAIN', '0.8')]),
+        ('GEAR_EXT', [('DISTANCE_SCALE', '5')]),
+        ('ENGINE', [('POSITION', 'rear')]),
+    ])
+
+
+def simple_ini(sections):
+    return ini_text(sections)
+
+
+def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
+    t_max = max(t for _, t in curve)
+    p_max = max(r * t * 2 * math.pi / 60 for r, t in curve)
+    hp = p_max / 745.7
+    torque_curve, power_curve = [], []
+    for rpm in range(0, 2401, 100):
+        t = m.interp(curve, rpm)
+        torque_curve.append([str(rpm), f'{t:.2f}'])
+        power_curve.append([str(rpm), f'{rpm * t * 2 * math.pi / 60 / 745.7:.3f}'])
+    desc = (
+        f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
+        f'モーター ミツバ M1048 (24V、自動進角・可変界磁)、スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
+        f'IRC EC-R 20x1.75、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
+        f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>'
+        f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
+        f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
+        '3D モデルはほかの車から借りる (tools/install_car.py)。'
+    )
+    return json.dumps({
+        'name': car['screen'],
+        'brand': 'Ene-1',
+        'description': desc,
+        'tags': ['ene-1', 'kv-40', 'electric', 'eco', 'rwd', 'single-seater', 'japan'],
+        'class': 'race',
+        'specs': {
+            'bhp': f'{hp:.2f} bhp ({p_max:.0f} W)',
+            'torque': f'{t_max:.2f} Nm (motor)',
+            'weight': f'{fmt(P["massKg"])}kg',
+            'topspeed': f'{top_flat_kmh:.0f}km/h',
+            'acceleration': '--',
+            'pwratio': f'{P["massKg"] / hp:.0f}kg/hp',
+        },
+        'torqueCurve': torque_curve,
+        'powerCurve': power_curve,
+        'author': 'Ene-1 team (generated by tools/build_car.py)',
+        'version': '1.0',
+        'url': 'https://github.com/guri0311/ene1-asettocorsa',
+        'year': 2026,
+        'country': 'Japan',
+    }, ensure_ascii=False, indent=2) + '\n'
+
+
+def ui_skin_json(car):
+    return json.dumps({
+        'skinname': car['skin_name'], 'drivername': '', 'team': '', 'number': 0,
+    }, ensure_ascii=False, indent=2) + '\n'
+
+
+# ---------------------------------------------------------------------------
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+
+
+def build_car(P, car, out_root, consumption=None):
+    """1 台分を書き出す。consumption が None なら、全開の 1 周で合わせて決める (2 回書く)"""
+    layout = car['layout']
+    car = dict(car)
+    car['note_en'] = ('3W car: two front wheels steer, one rear wheel driven by chain '
+                      '(two AC wheels 2 cm apart act as one).' if layout == '3w'
+                      else '4W car: two front wheels steer, two rear wheels driven.')
+    geo = geometry(P, layout)
+    curve = motor_torque_curve(P)
+    coast = m.MOTOR.ke * m.MOTOR.i_fric / P['chainEff']
+    car_dir = os.path.join(out_root, car['id'])
+    data = os.path.join(car_dir, 'data')
+
+    files = {
+        'engine.ini': engine_ini(P, coast),
+        'power.lut': lut_text(curve),
+        'coast.lut': lut_text([(0, 0), (20, 0), (1780, -coast), (2600, -coast * (2600 - 20) / (1780 - 20))]),
+        'throttle.lut': lut_text([(x, x) for x in range(0, 101, 10)], nd=1),
+        'drivetrain.ini': drivetrain_ini(P, layout),
+        'final.rto': final_rto(P),
+        'suspensions.ini': suspensions_ini(P, geo, layout),
+        'tyres.ini': tyres_ini(P, geo, layout),
+        'ecr_wear.lut': lut_text([(0, 100), (10000, 100)], nd=1),
+        'ecr_tcurve.lut': lut_text([(-20, 1), (0, 1), (100, 1), (200, 1)], nd=2),
+        'aero.ini': aero_ini(P),
+        'body_cd.lut': lut_text([(-30, body_cd(P)), (0, body_cd(P)), (30, body_cd(P))], nd=6),
+        'body_cl.lut': lut_text([(-30, 0), (0, 0), (30, 0)], nd=1),
+        'brakes.ini': brakes_ini(P),
+        'electronics.ini': electronics_ini(),
+        'setup.ini': setup_ini(P),
+        'cameras.ini': cameras_ini(),
+        'dash_cam.ini': simple_ini([('DASH_CAM', [('POS', vec(0, 0.25, 0.20)), ('EXP', '30')])]),
+        'escmode.ini': simple_ini([('SETTINGS', [('POSITION', vec(0, 1.0, 2.5)), ('FOV', '45')])]),
+        'ambient_shadows.ini': simple_ini([('SETTINGS', [('WIDTH', '0.7'), ('LENGTH', '2')])]),
+        'lods.ini': lods_ini(car),
+        'driver3d.ini': driver3d_ini(P),
+        'colliders.ini': colliders_ini(),
+        'ai.ini': ai_ini(),
+        'sounds.ini': sounds_ini(),
+        # 3D モデルの部品 (ライト・ミラー・計器) の名前は借りる車ごとに違うので、空にしておく
+        'lights.ini': '',
+        'mirrors.ini': '',
+        'digital_instruments.ini': '',
+    }
+    if consumption is None:
+        consumption = 0.01
+        calibrate = True
+    else:
+        calibrate = False
+    files['car.ini'] = car_ini(P, car, geo, consumption)
+    for name, text in files.items():
+        write(os.path.join(data, name), text)
+
+    acc = m.ACCar(data)
+    run = m.ac_simulate(acc, temp_c=AC_TEMP_C)
+    lap = run['laps'][0]
+    if calibrate:
+        # 全開の 1 周で、鈴鹿シミュ (電池の状態を acBatteryUsed に固定) と同じ量を使うようにする
+        sp = dict(sim_params(P), freezeBatteryAt=P['acBatteryUsed'], attacks=1)
+        target_mah = m.simulate(sp)['attacks'][0]['mAh']
+        consumption = target_mah / P['batteryGaugeMahPerL'] / (lap['rpmGas'] / 1000)
+        return build_car(P, car, out_root, consumption)
+
+    top_flat = m.ac_top_speed_flat(acc, temp_c=AC_TEMP_C)
+    fuel_per_lap = lap['fuelL']
+    write(os.path.join(data, 'fuel_cons.ini'), simple_ini([
+        ('FUEL_EVAL', [(';', 'For the AI and fuel apps: km per "litre" (100 mAh) at full throttle on Suzuka.'),
+                       ('KM_PER_LITER', fmt(m.LAP_M / 1000 / fuel_per_lap, 4))]),
+    ]))
+    write(os.path.join(car_dir, 'ui', 'ui_car.json'), ui_car_json(P, car, curve, top_flat, lap['lapS']))
+    write(os.path.join(car_dir, 'skins', car['skin'], 'ui_skin.json'), ui_skin_json(car))
+    return {'id': car['id'], 'consumption': consumption, 'lapS': lap['lapS'], 'topFlat': top_flat,
+            'fuelPerLap': fuel_per_lap, 'geo': geo}
+
+
+def parse_set(items):
+    P = dict(PARAMS)
+    for item in items or []:
+        if '=' not in item:
+            raise SystemExit(f'--set は 名前=値 の形で: {item}')
+        k, v = item.split('=', 1)
+        if k not in P:
+            raise SystemExit(f'知らない名前です: {k} (python3 tools/build_car.py --list で一覧)')
+        P[k] = type(P[k])(float(v)) if isinstance(P[k], (int, float)) else v
+    return P
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Ene-1 KV-40 の Assetto Corsa car mod のデータを作る')
+    ap.add_argument('--set', action='append', metavar='名前=値', help='値を変える (例 --set cdA=0.04)')
+    ap.add_argument('--out', default=os.path.join(ROOT, 'content', 'cars'), help='書き出す先 (cars フォルダ)')
+    ap.add_argument('--list', action='store_true', help='値と出どころの一覧を出す')
+    ap.add_argument('--check', action='store_true', help='content/cars/ がいまの値で作ったものと同じか確かめる')
+    args = ap.parse_args()
+
+    P = parse_set(args.set)
+    if args.list:
+        print('| 名前 | 値 | 単位 | 出どころ | 説明 |')
+        print('|---|---|---|---|---|')
+        for k, _v, unit, src, desc in PARAM_TABLE:
+            print(f'| `{k}` | {fmt(P[k]) if not isinstance(P[k], str) else P[k]} | {unit} | {src} | {desc} |')
+        return 0
+
+    if args.check:
+        tmp = tempfile.mkdtemp(prefix='ene1car_')
+        try:
+            for car in CARS:
+                build_car(P, car, tmp)
+            diffs = compare_trees(tmp, args.out, [c['id'] for c in CARS])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        if diffs:
+            print('content/cars/ が tools/build_car.py の値と合っていません。python3 tools/build_car.py で作り直してください:')
+            for d in diffs:
+                print('  ' + d)
+            return 1
+        print('content/cars/ は tools/build_car.py の値で作ったものと同じです')
+        return 0
+
+    for car in CARS:
+        r = build_car(P, car, args.out)
+        print(f'{r["id"]}: 全開の 1 周 {m.fmt_lap(r["lapS"])}、平らな所の最高速 {r["topFlat"]:.1f} km/h、'
+              f'燃料計 {r["fuelPerLap"]:.2f} L/周 (CONSUMPTION {r["consumption"]:.7f})')
+    return 0
+
+
+def compare_trees(new_root, old_root, ids):
+    """作ったもの (new_root) と、リポジトリのもの (old_root) を、作るファイルについて比べる"""
+    diffs = []
+    for cid in ids:
+        a = os.path.join(new_root, cid)
+        b = os.path.join(old_root, cid)
+        for dirpath, _dirs, fnames in os.walk(a):
+            for fn in fnames:
+                pa = os.path.join(dirpath, fn)
+                rel = os.path.relpath(pa, new_root)
+                pb = os.path.join(old_root, rel)
+                if not os.path.exists(pb):
+                    diffs.append(f'ない: {rel}')
+                elif not filecmp.cmp(pa, pb, shallow=False):
+                    diffs.append(f'ちがう: {rel}')
+        # リポジトリにだけある data のファイル (作らなくなったもの)
+        data_b = os.path.join(b, 'data')
+        if os.path.isdir(data_b):
+            for fn in os.listdir(data_b):
+                if not os.path.exists(os.path.join(a, 'data', fn)):
+                    diffs.append(f'余分: {cid}/data/{fn}')
+    return diffs
+
+
+if __name__ == '__main__':
+    sys.exit(main())

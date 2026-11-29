@@ -1,0 +1,37 @@
+# Ene-1 の car mod のデータを push / PR のたびに確かめる
+#   - content/cars/ が tools/build_car.py の値で作ったものと同じか (手で直していないか、作り直し忘れがないか)
+#   - ini・lut の形、値、AC と同じ式で鈴鹿を走らせて鈴鹿シミュと比べる (tools/check_car.py)
+#   - AC に入れるスクリプトを、作りものの AC のフォルダで動かす (tools/test_install.py)
+name: check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# 同じブランチで新しく push されたら、古い実行は止める
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  car:
+    name: car mod のデータ
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: content/cars が tools/build_car.py の値と同じか
+        run: python3 tools/build_car.py --check
+
+      - name: ファイルの形・値・鈴鹿シミュとの比べ
+        run: python3 tools/check_car.py --report "$RUNNER_TEMP/report.md"
+
+      - name: AC に入れるスクリプト (作りものの AC のフォルダで)
+        run: python3 tools/test_install.py
+
+      - name: 結果を Summary に出す
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/report.md" ]; then cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
