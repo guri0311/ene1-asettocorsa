@@ -1024,4 +1024,5 @@ def compare_trees(new_root, old_root, ids):
 
 
 if __name__ == '__main__':
+    m.safe_output()
     sys.exit(main())
