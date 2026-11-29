@@ -18,6 +18,7 @@ Ubuntu で AC を動かす手順は [todateman/AssettoCorsaMod_Ubuntu](https://g
 - AC と CM が動くこと（[AssettoCorsaMod_Ubuntu](https://github.com/todateman/AssettoCorsaMod_Ubuntu) の Step 1〜6.5）
 - 鈴鹿サーキットのフルコースのコース MOD（同じく Step 7。例: `rt_suzuka`）
 - Python 3（Ubuntu には最初から入っている）
+- Windows の人は、下の「[Windows で入れる場合](#windows-で入れる場合)」も読む
 
 ### 2. このリポジトリを取ってくる
 
@@ -72,6 +73,32 @@ python3 tools/install_car.py --donor abarth500
    - `collider.kn5`、`body_shadow.png`、`tyre_0_shadow.png`〜`tyre_3_shadow.png`（あれば）
    - `driver_base_pos.knh` と `animations` フォルダ（なければ `data/driver3d.ini` を消す。ドライバーなしになる）
 3. 音: CM で **Content** → **Cars** → Ene-1 の車 → 下のメニューの **Replace sound** で、借りる車を選ぶ（AC は音がないと動かない）
+
+### Windows で入れる場合
+
+上の手順と同じ。違うところだけ書く。
+
+- AC は Steam 版、CM は公式サイト（acstuff.ru/app）から取ってくる。CM を最初に開いたとき、AC のフォルダ（`C:\Program Files (x86)\Steam\steamapps\common\assettocorsa`）が入っていればそのままでよい。プラグインは **7-Zip** を入れておくと、コース MOD（`.7z`・`.rar`）を CM にドラッグ＆ドロップで入れられる
+- Python は python.org から入れる。入れるときに「Add python.exe to PATH」にチェックする
+- Git がなければ、GitHub の **Code** → **Download ZIP** で取ってきて展開する
+- コマンドプロンプトでは `python3` の代わりに `py` を使い、`/` の代わりに `\` を使う
+
+```bash
+py tools\install_car.py --donor abarth500
+```
+
+- AC のフォルダは `C:\Program Files (x86)\Steam` から自動で探す。Steam のライブラリを別のドライブに置いているときは `--ac "D:\SteamLibrary\steamapps\common\assettocorsa"` のように指定する
+
+### Windows でうまく動かないとき
+
+Windows のノートパソコン（Intel Arc A550M）で実際に起きて、直したもの。Ene-1 の車ではなく、AC と Windows の側の問題なので、ほかの車でも同じことが起きる。
+
+| 起きたこと | 原因 | 直し方 |
+|---|---|---|
+| 走り出すとすぐ落ちる。CM に「Game crashed. Car's sound might be broken.」と出る | 「音が悪い」は CM の推測で、外れていることがある。本当の理由は `ドキュメント\Assetto Corsa\logs\log.txt` のいちばん下に書いてある | log.txt を見る（下の 2 行も） |
+| AC が設定を `C:\WINDOWS\Assetto Corsa\` から読もうとする | ドキュメントのフォルダが OneDrive の中にあって、AC が見つけられない | ドキュメントを OneDrive から外す（または作り直す）。設定は最初に戻るので、CM の **設定** → **ASSETTO CORSA** で決め直す |
+| log.txt に `D3D11CreateDevice failed` と出て落ちる | グラフィックが 2 つあるノートパソコンで、AC が使えない方を選んでいる | Windows の **設定** → **システム** → **ディスプレイ** → **グラフィック** で `acs.exe` を足し、**省電力** にする（だめなら高パフォーマンスも試す）。グラフィックのドライバーを新しくするのもよい |
+| どの車・どのコース・どの視点でも、ずっと後ろを向いている | 「視線(左側)・視線(右側)・視線(背後)」のキーが空だと、AC は 255 番のキーを見に行く。ノートパソコンによっては、このキーがずっと押されている扱いになっている | CM の **設定** → **ASSETTO CORSA** → **コントロール** → **ADDITIONAL** で、3 つに使っていないキー（例: Z・X・B）を割り当てて保存する。**空にするのではなく、割り当てる** |
 
 ## 走らせるときのこと
 
@@ -298,7 +325,7 @@ python3 tools/test_install.py
 - `check_car.py`: 要るファイルがあるか、ini と lut の書き方、値（重さ・タイヤの荷重・重心の高さ・ばね・ハンドル・ブレーキ・CdA・Crr・ギア比・規則の寸法など）、AC と同じ式で鈴鹿を走らせて鈴鹿シミュと 1% 以内で合うか、3 輪の転びやすさ
 - `test_install.py`: `install_car.py` が 3D モデル・ドライバー・音を正しく借りるか、借りた車のファイルを変えないか、ほかの人の車を上書きしないか
 
-AC そのもので走らせての確認は、まだしていない（この環境には AC がない）。走らせておかしなところがあれば教えてほしい。
+Windows の AC（1.16.4）で、鈴鹿（`rt_suzuka`）に入れて走り出せるところまでは確かめた（3D モデルと音は Abarth 500 から借りた）。1 周のタイムや燃料の減り方を AC の中で測るのは、まだしていない。走らせておかしなところがあれば教えてほしい。
 
 ## 参考
 
