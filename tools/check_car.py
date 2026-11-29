@@ -238,10 +238,11 @@ def check_values(car, rep, P):
         rep.ok(float(s['BUMPSTOP_UP']) > travel + 0.015 and float(s['PACKER_RANGE']) > travel + 0.015,
                f'止まっているときのばねの縮みが、バンプストップまで余裕がある ({sec})',
                f'縮み {travel * 1000:.1f} mm')
-        f_ride = math.sqrt(k / (sprung / g)) / (2 * math.pi)
-        rep.ok(2.0 <= f_ride <= 6.0, f'ばねの固有振動数 ({sec})', f'{f_ride:.2f} Hz')
-        f_hub = math.sqrt((k + float(tk['RATE'])) / hub) / (2 * math.pi)
-        rep.ok(f_hub < 45, f'ばね下の振動数が AC の計算 (333Hz) に対して低い ({sec})', f'{f_hub:.1f} Hz')
+        k_tyre = float(tk['RATE'])
+        rep.ok(k >= 1.5 * k_tyre, f'サスペンションがないので、ばねがタイヤより十分硬い ({sec})',
+               f'ばね {k:.0f} / タイヤ {k_tyre:.0f} N/m')
+        f_hub = math.sqrt((k + k_tyre) / hub) / (2 * math.pi)
+        rep.ok(f_hub <= 55, f'ばね下の振動数が AC の計算 (333Hz) に対して低い ({sec})', f'{f_hub:.1f} Hz')
 
     body = acc.total_mass - hubs
     h_body = (heights['FRONT'][0] + heights['REAR'][0]) / 2
@@ -259,10 +260,12 @@ def check_values(car, rep, P):
     inboard = float(susp['FRONT']['WBCAR_TOP_FRONT'].split(',')[0])
     rep.ok(inboard < float(susp['FRONT']['TRACK']) / 2, '前のサスペンションの車体側の点が、車の真ん中を越えない')
 
-    # ハンドル: 前輪の切れ角 = STEER_LOCK / STEER_RATIO。LINEAR_STEER_ROD_RATIO はアームの長さから
+    # ハンドル: 前輪の切れ角 = STEER_LOCK / STEER_RATIO。外側の前輪が回る半径 = ホイールベース / sin(切れ角)
     ctrl = ini['car']['CONTROLS']
     wheel_deg = float(ctrl['STEER_LOCK']) / float(ctrl['STEER_RATIO'])
-    rep.ok(close(wheel_deg, P['steerWheelAngleDeg'], abs_=0.01), '前輪が切れる角度 (左右それぞれ)', f'{wheel_deg:.2f} deg')
+    r_turn = float(susp['BASIC']['WHEELBASE']) / math.sin(math.radians(wheel_deg))
+    rep.ok(close(r_turn, P['minTurnRadiusM'], abs_=0.05), '最小回転半径 (前輪をいっぱいに切ったとき)',
+           f'前輪 {wheel_deg:.2f} deg、{r_turn:.2f} m')
     arm = float(susp['FRONT']['WBTYRE_STEER'].split(',')[2])
     rep.ok(close(float(ctrl['LINEAR_STEER_ROD_RATIO']), arm * math.pi / 180, rel=0.01),
            'ステアリングのロッドの比が、アームの長さ x pi / 180', ctrl['LINEAR_STEER_ROD_RATIO'])
@@ -387,11 +390,10 @@ def main():
     rep.text('## 3 輪の転びやすさと小回り (参考)')
     rep.text()
     tip = P['frontTrackM'] / 2 * P['frontWeight'] / P['cgHeightM']
-    r_min = P['wheelbaseM'] / math.tan(math.radians(P['steerWheelAngleDeg']))
     rep.text(f'- 内側の前輪が浮き始める横の加速度 (止まった状態の計算): {tip:.2f}g '
              f'(= トレッドの半分 {P["frontTrackM"] / 2:.2f}m x 前輪の重さの割合 {P["frontWeight"]} / 重心の高さ {P["cgHeightM"]}m)。'
              f'タイヤのグリップ ({P["tyreMuY"]}g) より小さいので、滑るより先に転ぶ')
-    rep.text(f'- 小さく回れる半径: 約 {r_min:.1f}m (ホイールベース {P["wheelbaseM"]}m、前輪の切れ角 {P["steerWheelAngleDeg"]}°)')
+    rep.text(f'- 最小回転半径: {P["minTurnRadiusM"]}m (前輪の切れ角 約 {b.wheel_angle_deg(P):.1f}°)')
     for kmh in (30, 40, 50, 60):
         v = kmh / 3.6
         rep.text(f'  - {kmh}km/h で転ばずに回れる半径: {v * v / (tip * m.G):.0f}m 以上')
@@ -414,7 +416,8 @@ def main():
     for name, radius, kmh, need in tight:
         rep.text(f'| {name} | {radius:g}m | {kmh:.0f}km/h | {need:.0f}m 以上 |')
     rep.text()
-    rep.text('ほかのカーブは図の半径で転ばない。前輪の重さの割合は見積もりなので、ずれると要る半径も変わる。')
+    rep.text(f'ほかのカーブは図の半径で転ばない。重さの配分 (前 {P["frontWeight"] * 10:g} : 後 {(1 - P["frontWeight"]) * 10:g})・'
+             f'重心の高さ ({P["cgHeightM"]}m)・トレッド ({P["frontTrackM"]}m) が変わると、要る半径も変わる。')
     rep.text()
     rep.text('## 鈴鹿シミュとの比べ (気温 20C)')
     rep.text()

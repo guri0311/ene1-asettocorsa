@@ -61,7 +61,7 @@ PARAM_TABLE = [
     ('wheelbaseM', 1.23, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上)'),
     ('frontTrackM', 0.40, 'm', 'チーム', 'トレッド (前 2 輪の間。規則は 0.38m 以上)'),
     ('cgHeightM', 0.20, 'm', 'チーム', '重心の高さ (地面から。ドライバーと車輪も入れた全体)'),
-    ('frontWeight', 0.58, '', '見積もり', '前輪にかかる重さの割合'),
+    ('frontWeight', 0.38, '', 'チーム', '前輪 2 本にかかる重さの割合 (前 3.8 : 後 6.2)'),
     ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
     ('rearHubKg', 3.0, 'kg', '見積もり', '後輪 1 本ぶんのばね下の重さ (スプロケット込み)'),
     ('frontWheelInertia', 0.040, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (20 インチのホイールとタイヤ)'),
@@ -70,13 +70,14 @@ PARAM_TABLE = [
     ('tyreRate', 70000.0, 'N/m', '見積もり', 'タイヤ 1 本の縦のばね (4.9bar の 47mm 幅のタイヤ)'),
     ('tyreMuY', 0.85, '', '見積もり', 'タイヤの横のグリップ (摩擦係数)'),
     ('tyreMuX', 0.90, '', '見積もり', 'タイヤの前後のグリップ (摩擦係数)'),
-    ('frontRideHz', 3.9, 'Hz', '見積もり', '前のばねの固有振動数 (ばねの硬さは、これと重さから決める)'),
-    ('rearRideHz', 4.2, 'Hz', '見積もり', '後ろのばねの固有振動数'),
-    ('steerWheelAngleDeg', 5.0, 'deg', 'チーム', '前輪が切れる角度 (左右それぞれ。ハンドルをいっぱいに切ったとき)'),
-    ('steerLockDeg', 90.0, 'deg', '見積もり', 'ハンドルを片側に回せる角度 (AC のハンドルの回る範囲。前輪は steerWheelAngleDeg まで)'),
+    ('hubHz', 50.0, 'Hz', '見積もり',
+     'サスペンションはない (チーム)。AC にはばねが要るので、ばね下の振動数がこの値になる硬さにする '
+     '(AC が安定して計算できる範囲でいちばん硬い。上下に揺れるのはほとんどタイヤのつぶれ)'),
+    ('minTurnRadiusM', 8.0, 'm', 'チーム', '最小回転半径。前輪の切れ角は asin(ホイールベース / これ) で約 8.8 度'),
+    ('steerLockDeg', 90.0, 'deg', '見積もり', 'ハンドルを片側に回せる角度 (AC のハンドルの回る範囲)'),
     ('frontBrakeNm', 60.0, 'N*m', '見積もり',
-     '前輪 1 本のブレーキの強さ (いちばん強く握ったとき)。ブレーキが自転車のものなのはチーム、強さとどの車輪かは見積もり'),
-    ('rearBrakeNm', 60.0, 'N*m', '見積もり', '後輪のブレーキの強さ (後輪にブレーキがないなら 0)'),
+     '前 2 輪のディスクブレーキ 1 つの強さ (いちばん強く握ったとき)。前 2 輪がディスクで後輪がワイヤーなのはチーム'),
+    ('rearBrakeNm', 40.0, 'N*m', '見積もり', '後輪のワイヤー (ケーブル) で引くブレーキの強さ (ディスクより弱いと見積もった)'),
 ]
 PARAMS = {k: v for k, v, *_ in PARAM_TABLE}
 
@@ -148,6 +149,11 @@ def lut_text(rows, nd=4):
 
 # ---------------------------------------------------------------------------
 #  計算
+
+def wheel_angle_deg(P):
+    """前輪の切れ角 [deg]。外側の前輪が最小回転半径の円を回るとして asin(ホイールベース / 最小回転半径)"""
+    return math.degrees(math.asin(P['wheelbaseM'] / P['minTurnRadiusM']))
+
 
 def sim_params(P):
     """鈴鹿シミュのモデルに渡す値"""
@@ -222,9 +228,12 @@ def geometry(P):
     load_f = sprung_f + hub_f * g                       # タイヤにかかる重さ (AC のタイヤ 1 本) [N]
     load_r = sprung_r + hub_r * g
     r = P['tireDiameterM'] / 2
-    # ばね (ホイールレート) = ばね上の重さ x (2 pi x 固有振動数)^2
-    spring_f = round(sprung_f / g * (2 * math.pi * P['frontRideHz']) ** 2, -1)
-    spring_r = round(sprung_r / g * (2 * math.pi * P['rearRideHz']) ** 2, -1)
+    # サスペンションはないので、ばね下の振動数が hubHz になるいちばん硬いばねにする:
+    #   (ばね + タイヤのばね) = ばね下の重さ x (2 pi x hubHz)^2
+    w2 = (2 * math.pi * P['hubHz']) ** 2
+    spring_f = round(hub_f * w2 - P['tyreRate'], -2)
+    spring_r = round(hub_r * w2 - tyre_rate_r, -2)
+    assert spring_f > 1.5 * P['tyreRate'] and spring_r > 1.5 * tyre_rate_r, 'hubHz が低すぎて、ばねがタイヤより十分硬くならない'
 
     # cgHeightM はばね下 (車輪の中心の高さにある) も入れた全体の重心。AC の車体の重心の高さはそこから出す
     r_load_f = r - load_f / P['tyreRate']
@@ -238,6 +247,10 @@ def geometry(P):
     def damp(k, mass, zeta):
         return 2 * zeta * math.sqrt(k * mass)
 
+    # ダンパーは、ばね下の揺れ (ばね + タイヤのばね と ばね下の重さ) に効くように決める
+    def damp_hub(k_spring, k_tyre, hub, zeta):
+        return damp(k_spring + k_tyre, hub, zeta)
+
     return {
         'body': body, 'cg_location': cg_location, 'hub_f': hub_f, 'hub_r': hub_r, 'rear_track': rear_track,
         'load_f': load_f, 'load_r': load_r, 'sprung_f': sprung_f, 'sprung_r': sprung_r,
@@ -247,8 +260,10 @@ def geometry(P):
         'basey_f': basey(r_load_f, sprung_f, spring_f),
         'basey_r': basey(r_load_r, sprung_r, spring_r),
         'static_f': sprung_f / spring_f, 'static_r': sprung_r / spring_r,
-        'damp_bump_f': damp(spring_f, sprung_f / g, 0.5), 'damp_reb_f': damp(spring_f, sprung_f / g, 0.65),
-        'damp_bump_r': damp(spring_r, sprung_r / g, 0.5), 'damp_reb_r': damp(spring_r, sprung_r / g, 0.65),
+        'damp_bump_f': damp_hub(spring_f, P['tyreRate'], hub_f, 0.4),
+        'damp_reb_f': damp_hub(spring_f, P['tyreRate'], hub_f, 0.5),
+        'damp_bump_r': damp_hub(spring_r, tyre_rate_r, hub_r, 0.4),
+        'damp_reb_r': damp_hub(spring_r, tyre_rate_r, hub_r, 0.5),
         'tyre_damp_f': damp(P['tyreRate'], hub_f, 0.25), 'tyre_damp_r': damp(tyre_rate_r, hub_r, 0.25),
     }
 
@@ -259,7 +274,7 @@ def geometry(P):
 def car_ini(P, car, geo, consumption):
     full_l = P['parallel'] * P['cellMah'] / P['batteryGaugeMahPerL']
     h = geo['h_body']
-    steer_ratio = P['steerLockDeg'] / P['steerWheelAngleDeg']
+    steer_ratio = P['steerLockDeg'] / wheel_angle_deg(P)
     return ini_text([
         ('HEADER', [('VERSION', '1')]),
         ('INFO', [('SCREEN_NAME', car['screen']), ('SHORT_NAME', car['short'])]),
@@ -295,7 +310,7 @@ def car_ini(P, car, geo, consumption):
             ('FFMULT', '4'),
             ('STEER_ASSIST', '1'),
             (';', f'Steering wheel lock from centre to one side, deg. The front wheels turn '
-                  f'{fmt(P["steerWheelAngleDeg"])} deg at most (lock / ratio).'),
+                  f'{wheel_angle_deg(P):.2f} deg at most (lock / ratio): minimum turning radius {fmt(P["minTurnRadiusM"])} m.'),
             ('STEER_LOCK', fmt(P['steerLockDeg'])),
             ('STEER_RATIO', fmt(steer_ratio, 4)),
             (';', f'Rack travel per degree of front wheel angle: steering arm {fmt(STEER_ARM)} m x pi / 180.'),
@@ -463,7 +478,7 @@ def suspension_section(P, geo, front):
         ('WBTYRE_STEER', vec(0.03, 0.0, steer_z)),
         ('TOE_OUT', '0'),
         ('STATIC_CAMBER', '0'),
-        (';', f'Wheel rate, N/m. Static compression {fmt(static * 1000, 1)} mm.'),
+        (';', f'No suspension on the real car: very stiff wheel rate, N/m. Static compression {fmt(static * 1000, 2)} mm.'),
         ('SPRING_RATE', fmt(spring, 1)),
         ('PROGRESSIVE_SPRING_RATE', '0'),
         ('BUMP_STOP_RATE', '50000'),
@@ -481,8 +496,8 @@ def suspension_section(P, geo, front):
 
 
 def suspensions_ini(P, geo):
-    # 後ろは 2 本が 2cm しか離れていないので、車体が傾くのを支えるのは前だけ
-    arb_f = 8000
+    # サスペンションはないので、ばねだけで十分硬い (スタビライザーは付けない)
+    arb_f = 0
     arb_r = 0
     rear_note = 'The single rear wheel is two AC wheels 2 cm apart, each with half of its mass, spring and tyre.'
     return ini_text([
@@ -507,7 +522,7 @@ def suspensions_ini(P, geo):
         ]),
     ], comment=(
         f'3W car: wheelbase {fmt(P["wheelbaseM"])} m, front track {fmt(P["frontTrackM"])} m, '
-        f'CG height {fmt(P["cgHeightM"])} m (team).\n{rear_note}'))
+        f'CG height {fmt(P["cgHeightM"])} m, front {fmt(P["frontWeight"] * 100)} % (team). No suspension: stiff springs.\n{rear_note}'))
 
 
 def tyre_section(P, geo, front):
@@ -641,7 +656,8 @@ def brakes_ini(P):
     return ini_text([
         ('HEADER', [('VERSION', '1')]),
         ('DATA', [
-            (';', f'Bicycle brakes: {fmt(P["frontBrakeNm"])} Nm on each front wheel, {fmt(P["rearBrakeNm"])} Nm on the rear wheel.'),
+            (';', f'Bicycle brakes: disc {fmt(P["frontBrakeNm"])} Nm on each front wheel, '
+                  f'cable brake {fmt(P["rearBrakeNm"])} Nm on the rear wheel.'),
             (';', 'Each front wheel gets MAX_TORQUE x FRONT_SHARE, each of the two AC rear wheels MAX_TORQUE x (1 - FRONT_SHARE).'),
             ('MAX_TORQUE', fmt(max_t, 3)),
             ('FRONT_SHARE', fmt(front_share, 4)),
@@ -760,7 +776,7 @@ def colliders_ini(P, geo):
     return ini_text([
         ('COLLIDER_0', [
             (';', f'Box under the car (from the CG, m). Its bottom is {fmt(GROUND_CLEARANCE * 100)} cm above the ground.'),
-            ('CENTRE', vec(0, centre_y, 0)),
+            ('CENTRE', vec(0, centre_y, P['wheelbaseM'] * (0.5 - geo['cg_location']))),
             ('SIZE', vec(round(P['frontTrackM'] - 0.06, 3), size_y, round(P['wheelbaseM'], 3))),
         ]),
     ])
@@ -814,7 +830,8 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
         f'モーター ミツバ M1048 (24V、自動進角・可変界磁)、スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
         f'IRC EC-R 20x1.75、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
         f'ホイールベース {fmt(P["wheelbaseM"])}m、トレッド {fmt(P["frontTrackM"])}m、重心の高さ {fmt(P["cgHeightM"])}m、'
-        f'前輪の切れ角 左右 {fmt(P["steerWheelAngleDeg"])}°、ブレーキは自転車のもの。'
+        f'前後の重さ {fmt(P["frontWeight"] * 10)}:{fmt((1 - P["frontWeight"]) * 10)}、最小回転半径 {fmt(P["minTurnRadiusM"])}m、'
+        f'サスペンションなし、ブレーキは前 2 輪がディスク・後輪がワイヤー (自転車のもの)。'
         f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>'
         f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
         f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
