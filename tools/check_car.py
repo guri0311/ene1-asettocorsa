@@ -189,7 +189,7 @@ def check_values(car, rep, P):
     g = m.G
     susp = ini['suspensions']
     tyr = ini['tyres']
-    layout = car['layout']
+    geo = b.geometry(P)
 
     rep.ok(close(acc.total_mass, P['massKg'], abs_=1e-6), '総重量が build_car.py と同じ', f'{acc.total_mass} kg')
     rep.ok(acc.fuel_mass <= 0.1 + 1e-9, '燃料 (電池の目安) に重さがほとんどない', f'{acc.fuel_mass:.3f} kg')
@@ -222,15 +222,18 @@ def check_values(car, rep, P):
     front_share = 2 * float(tyr['FRONT']['FZ0']) / fz
     rep.ok(close(front_share, P['frontWeight'], abs_=0.015), '前輪の荷重の割合', f'{front_share:.3f}')
 
-    # 車高: AC のばねとタイヤのつり合いから、重心の高さ
+    # 車高: AC のばねとタイヤのつり合いから、車体の重心の高さ。ばね下 (車輪の中心の高さ) も入れた全体の重心も
+    heights = {}
     for sec, tk in (('FRONT', tyr['FRONT']), ('REAR', tyr['REAR'])):
         s = susp[sec]
         k = float(s['SPRING_RATE'])
         hub = float(s['HUB_MASS'])
         load = float(tk['FZ0'])
         sprung = load - hub * g
-        h = (float(tk['RADIUS']) - load / float(tk['RATE'])) - float(s['BASEY']) - sprung / k + float(s['ROD_LENGTH'])
-        rep.ok(close(h, P['cgHeightM'], abs_=0.002), f'止まっているときの重心の高さ ({sec})', f'{h:.4f} m')
+        r_load = float(tk['RADIUS']) - load / float(tk['RATE'])
+        h = r_load - float(s['BASEY']) - sprung / k + float(s['ROD_LENGTH'])
+        heights[sec] = (h, hub, r_load)
+        rep.ok(close(h, geo['h_body'], abs_=0.002), f'止まっているときの車体の重心の高さ ({sec})', f'{h:.4f} m')
         travel = sprung / k
         rep.ok(float(s['BUMPSTOP_UP']) > travel + 0.015 and float(s['PACKER_RANGE']) > travel + 0.015,
                f'止まっているときのばねの縮みが、バンプストップまで余裕がある ({sec})',
@@ -240,15 +243,35 @@ def check_values(car, rep, P):
         f_hub = math.sqrt((k + float(tk['RATE'])) / hub) / (2 * math.pi)
         rep.ok(f_hub < 45, f'ばね下の振動数が AC の計算 (333Hz) に対して低い ({sec})', f'{f_hub:.1f} Hz')
 
+    body = acc.total_mass - hubs
+    h_body = (heights['FRONT'][0] + heights['REAR'][0]) / 2
+    h_all = (body * h_body + sum(2 * hub * r for _h, hub, r in heights.values())) / acc.total_mass
+    rep.ok(close(h_all, P['cgHeightM'], abs_=0.002), '車輪も入れた全体の重心の高さ', f'{h_all:.4f} m')
+
     track_r = float(susp['REAR']['TRACK'])
-    if layout == '3w':
-        rep.ok(track_r <= 0.05, '3 輪: 後輪 2 本の間が狭い (1 本に見立てる)', f'{track_r} m')
-        diff = ini['drivetrain']['DIFFERENTIAL']
-        rep.ok(float(diff['POWER']) >= 1 and float(diff['COAST']) >= 1, '3 輪: 後ろのデフが固定 (2 本が一緒に回る)')
-    else:
-        rep.ok(track_r >= 0.38, '4 輪: 後ろのトレッドが規則 (380mm 以上) を満たす', f'{track_r} m')
-    rep.ok(float(susp['FRONT']['TRACK']) >= 0.38, '前のトレッドが規則 (380mm 以上) を満たす')
-    rep.ok(float(susp['BASIC']['WHEELBASE']) >= 1.0, 'ホイールベースが規則 (1,000mm 以上) を満たす')
+    rep.ok(track_r <= 0.05, '3 輪: 後輪 2 本の間が狭い (1 本に見立てる)', f'{track_r} m')
+    diff = ini['drivetrain']['DIFFERENTIAL']
+    rep.ok(float(diff['POWER']) >= 1 and float(diff['COAST']) >= 1, '3 輪: 後ろのデフが固定 (2 本が一緒に回る)')
+    rep.ok(close(float(susp['FRONT']['TRACK']), P['frontTrackM'], abs_=1e-6) and float(susp['FRONT']['TRACK']) >= 0.38,
+           'トレッドが build_car.py と同じで、規則 (380mm 以上) を満たす', f'{susp["FRONT"]["TRACK"]} m')
+    rep.ok(close(float(susp['BASIC']['WHEELBASE']), P['wheelbaseM'], abs_=1e-6) and float(susp['BASIC']['WHEELBASE']) >= 1.0,
+           'ホイールベースが build_car.py と同じで、規則 (1,000mm 以上) を満たす', f'{susp["BASIC"]["WHEELBASE"]} m')
+    inboard = float(susp['FRONT']['WBCAR_TOP_FRONT'].split(',')[0])
+    rep.ok(inboard < float(susp['FRONT']['TRACK']) / 2, '前のサスペンションの車体側の点が、車の真ん中を越えない')
+
+    # ハンドル: 前輪の切れ角 = STEER_LOCK / STEER_RATIO。LINEAR_STEER_ROD_RATIO はアームの長さから
+    ctrl = ini['car']['CONTROLS']
+    wheel_deg = float(ctrl['STEER_LOCK']) / float(ctrl['STEER_RATIO'])
+    rep.ok(close(wheel_deg, P['steerWheelAngleDeg'], abs_=0.01), '前輪が切れる角度 (左右それぞれ)', f'{wheel_deg:.2f} deg')
+    arm = float(susp['FRONT']['WBTYRE_STEER'].split(',')[2])
+    rep.ok(close(float(ctrl['LINEAR_STEER_ROD_RATIO']), arm * math.pi / 180, rel=0.01),
+           'ステアリングのロッドの比が、アームの長さ x pi / 180', ctrl['LINEAR_STEER_ROD_RATIO'])
+
+    # ブレーキ: 前輪 1 本 = MAX_TORQUE x FRONT_SHARE、本当の後輪 1 本 = AC の後輪 2 本ぶん
+    br = m.read_ini(os.path.join(data, 'brakes.ini'))['DATA']
+    max_t, fs = float(br['MAX_TORQUE']), float(br['FRONT_SHARE'])
+    rep.ok(close(max_t * fs, P['frontBrakeNm'], abs_=0.05) and close(2 * max_t * (1 - fs), P['rearBrakeNm'], abs_=0.05),
+           '自転車のブレーキの強さ (前輪 1 本・後輪)', f'{max_t * fs:.1f} / {2 * max_t * (1 - fs):.1f} N*m')
 
     # 空気抵抗
     cda = acc.cd * acc.aero_area * b.AC_RHO / P['airDensity']
@@ -361,7 +384,39 @@ def main():
 
     # 表 (最初の車で)
     car, rows, gear_rows, temp_rows, full3 = summaries[0]
-    rep.text('## 鈴鹿シミュとの比べ (3 輪の車、気温 20C)')
+    rep.text('## 3 輪の転びやすさと小回り (参考)')
+    rep.text()
+    tip = P['frontTrackM'] / 2 * P['frontWeight'] / P['cgHeightM']
+    r_min = P['wheelbaseM'] / math.tan(math.radians(P['steerWheelAngleDeg']))
+    rep.text(f'- 内側の前輪が浮き始める横の加速度 (止まった状態の計算): {tip:.2f}g '
+             f'(= トレッドの半分 {P["frontTrackM"] / 2:.2f}m x 前輪の重さの割合 {P["frontWeight"]} / 重心の高さ {P["cgHeightM"]}m)。'
+             f'タイヤのグリップ ({P["tyreMuY"]}g) より小さいので、滑るより先に転ぶ')
+    rep.text(f'- 小さく回れる半径: 約 {r_min:.1f}m (ホイールベース {P["wheelbaseM"]}m、前輪の切れ角 {P["steerWheelAngleDeg"]}°)')
+    for kmh in (30, 40, 50, 60):
+        v = kmh / 3.6
+        rep.text(f'  - {kmh}km/h で転ばずに回れる半径: {v * v / (tip * m.G):.0f}m 以上')
+    rep.text()
+    # 全開で走ったときのカーブの速さで、転ばずに曲がるのに要る半径。図の半径 (Curve Radius) で足りないカーブ
+    acc = m.ACCar(os.path.join(CARS_DIR, car['id'], 'data'))
+    trace = m.ac_simulate(acc, temp_c=20, dt=0.02, record=True)['laps'][0]['trace']
+    tight = []
+    for a, z, radius, name in m.CORNERS:
+        vs = [v for d, v in trace if a <= d <= z]
+        if vs:
+            v = min(vs)
+            need = v * v / (tip * m.G)
+            if need > radius:
+                tight.append((name, radius, v * 3.6, need))
+    rep.text('全開 (10A) で走ったときの速さのままで、図の半径 (特別規則の ELEVATION 図の Curve Radius) では転ぶカーブ:')
+    rep.text()
+    rep.text('| カーブ | 図の半径 | AC の速さ | 転ばずに曲がるのに要る半径 |')
+    rep.text('|---|---|---|---|')
+    for name, radius, kmh, need in tight:
+        rep.text(f'| {name} | {radius:g}m | {kmh:.0f}km/h | {need:.0f}m 以上 |')
+    rep.text()
+    rep.text('ほかのカーブは図の半径で転ばない。前輪の重さの割合は見積もりなので、ずれると要る半径も変わる。')
+    rep.text()
+    rep.text('## 鈴鹿シミュとの比べ (気温 20C)')
     rep.text()
     rep.text(f'AC のモーターの力は、電池を {P["acBatteryUsed"] * 100:.0f}% 使った状態の電圧で作っている。'
              'シミュの列は、鈴鹿シミュで電池の状態を同じに固定して 1 周走った値。')

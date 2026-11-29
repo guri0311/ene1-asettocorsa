@@ -58,10 +58,9 @@ PARAM_TABLE = [
      'AC のモーターの力を決める電池の状態 (使った割合)。0.40 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (7:00) と同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
     ('frontalAreaM2', 0.35, 'm2', '写真', '前面投影面積 (0.3〜0.4)。CdA は変えずに Cd を決めるのに使う'),
-    ('wheelbaseM', 1.40, 'm', '見積もり', 'ホイールベース (規則は 1.0m 以上)'),
-    ('frontTrackM', 0.58, 'm', '見積もり', '前のトレッド (車の幅 0.6m 前後から。規則は 0.38m 以上)'),
-    ('rearTrack4wM', 0.40, 'm', '見積もり', '4 輪の車の後ろのトレッド (細く絞った尾部から)'),
-    ('cgHeightM', 0.24, 'm', '見積もり', '重心の高さ (寝た姿勢のドライバーが重さの 8 割)'),
+    ('wheelbaseM', 1.23, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上)'),
+    ('frontTrackM', 0.40, 'm', 'チーム', 'トレッド (前 2 輪の間。規則は 0.38m 以上)'),
+    ('cgHeightM', 0.20, 'm', 'チーム', '重心の高さ (地面から。ドライバーと車輪も入れた全体)'),
     ('frontWeight', 0.58, '', '見積もり', '前輪にかかる重さの割合'),
     ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
     ('rearHubKg', 3.0, 'kg', '見積もり', '後輪 1 本ぶんのばね下の重さ (スプロケット込み)'),
@@ -71,31 +70,33 @@ PARAM_TABLE = [
     ('tyreRate', 70000.0, 'N/m', '見積もり', 'タイヤ 1 本の縦のばね (4.9bar の 47mm 幅のタイヤ)'),
     ('tyreMuY', 0.85, '', '見積もり', 'タイヤの横のグリップ (摩擦係数)'),
     ('tyreMuX', 0.90, '', '見積もり', 'タイヤの前後のグリップ (摩擦係数)'),
-    ('frontRideHz', 3.9, 'Hz', '見積もり', '前のばねの固有振動数 (ばねの硬さをこれと重さから決める。実車はほとんどばねがない硬い車)'),
+    ('frontRideHz', 3.9, 'Hz', '見積もり', '前のばねの固有振動数 (ばねの硬さは、これと重さから決める)'),
     ('rearRideHz', 4.2, 'Hz', '見積もり', '後ろのばねの固有振動数'),
-    ('steerLockDeg', 180.0, 'deg', '見積もり', 'ハンドルを片側に切れる角度'),
-    ('steerRatio', 9.0, '', '見積もり', 'ステアリングのギア比 (180 / 9 = 前輪は最大 20 度)'),
-    ('brakeTorqueNm', 90.0, 'N*m', '見積もり', 'ブレーキの強さ (AC の MAX_TORQUE。全体で約 1g まで止まれる)'),
-    ('brakeFront', 0.65, '', '見積もり', '前輪のブレーキの割合'),
+    ('steerWheelAngleDeg', 5.0, 'deg', 'チーム', '前輪が切れる角度 (左右それぞれ。ハンドルをいっぱいに切ったとき)'),
+    ('steerLockDeg', 90.0, 'deg', '見積もり', 'ハンドルを片側に回せる角度 (AC のハンドルの回る範囲。前輪は steerWheelAngleDeg まで)'),
+    ('frontBrakeNm', 60.0, 'N*m', '見積もり',
+     '前輪 1 本のブレーキの強さ (いちばん強く握ったとき)。ブレーキが自転車のものなのはチーム、強さとどの車輪かは見積もり'),
+    ('rearBrakeNm', 60.0, 'N*m', '見積もり', '後輪のブレーキの強さ (後輪にブレーキがないなら 0)'),
 ]
 PARAMS = {k: v for k, v, *_ in PARAM_TABLE}
 
-# 作る車: 3 輪 (前 2・後 1。後輪は AC では 2 本を 2cm 離して並べて 1 本に見立てる) と 4 輪
+# 作る車: 3 輪 (前 2 輪で曲がり、後ろ 1 輪をチェーンで駆動。チーム)。
+# AC の車はタイヤが 4 本なので、後輪は 2 本を 2cm 離して並べて 1 本に見立てる
 CARS = [
     {
-        'id': 'ene1_kv40', 'layout': '3w', 'screen': 'Ene-1 KV-40 3W', 'short': 'KV-40 3W',
-        'skin': 'default', 'skin_name': 'Ene-1 KV-40 3W',
+        'id': 'ene1_kv40', 'screen': 'Ene-1 KV-40', 'short': 'KV-40',
+        'skin': 'default', 'skin_name': 'Ene-1 KV-40',
         'note': '3 輪 (前 2 輪で曲がり、後ろ 1 輪をチェーンで駆動)。AC では後輪を 2 本 (2cm 離す) に分けて 1 本に見立てる',
-    },
-    {
-        'id': 'ene1_kv40_4w', 'layout': '4w', 'screen': 'Ene-1 KV-40 4W', 'short': 'KV-40 4W',
-        'skin': 'default', 'skin_name': 'Ene-1 KV-40 4W',
-        'note': '4 輪 (前 2 輪で曲がり、後ろ 2 輪を駆動)',
     },
 ]
 
-# 3 輪の車で、1 本の後輪を見立てる 2 本の間隔 [m]
+# 1 本の後輪を見立てる 2 本の間隔 [m]
 REAR_TRACK_3W = 0.02
+
+# 見積もりの寸法 [m]: ドライバーの目の高さ (地面から)、車体の底の高さ (地面から)、ステアリングのアームの長さ
+EYE_HEIGHT = 0.50
+GROUND_CLEARANCE = 0.06
+STEER_ARM = 0.07
 
 # AC の空気の密度は気温で決まり (1.2922 - 0.0041 x 気温)、エンジン (ここではモーター) のトルクにも
 # 密度 x 0.8263 が掛かる。20C でトルクの係数がちょうど 1 になるので、AC は 20C で走らせる前提にし、
@@ -204,22 +205,15 @@ def simplify(pts, tol):
     return left[:-1] + right
 
 
-def geometry(P, layout):
-    """重さの配分・ばね・車高の計算 (タイヤ 1 本ずつ)"""
+def geometry(P):
+    """重さの配分・ばね・車高の計算 (AC のタイヤ 1 本ずつ。後輪は 1 本を 2 本に分ける)"""
     g = m.G
     hub_f = P['frontHubKg']
-    if layout == '3w':
-        hub_r = P['rearHubKg'] / 2              # 1 本の後輪を 2 本に分ける
-        rear_track = REAR_TRACK_3W
-        tyre_rate_r = P['tyreRate'] / 2
-        inertia_r = P['rearWheelInertia'] / 2
-        width_r = 0.047 / 2
-    else:
-        hub_r = P['rearHubKg']
-        rear_track = P['rearTrack4wM']
-        tyre_rate_r = P['tyreRate']
-        inertia_r = P['rearWheelInertia']
-        width_r = 0.047
+    hub_r = P['rearHubKg'] / 2
+    rear_track = REAR_TRACK_3W
+    tyre_rate_r = P['tyreRate'] / 2
+    inertia_r = P['rearWheelInertia'] / 2
+    width_r = 0.047 / 2
     body = P['massKg'] - 2 * hub_f - 2 * hub_r
     # AC の CG_LOCATION はばね上 (ばね下を除いた車体) の前後の配分。ばね下も入れた全体で frontWeight になるようにする
     cg_location = (P['massKg'] * P['frontWeight'] - 2 * hub_f) / body
@@ -232,9 +226,14 @@ def geometry(P, layout):
     spring_f = round(sprung_f / g * (2 * math.pi * P['frontRideHz']) ** 2, -1)
     spring_r = round(sprung_r / g * (2 * math.pi * P['rearRideHz']) ** 2, -1)
 
-    def basey(load, sprung, k_tyre, k_spring):
-        # 重心の高さ = つぶれたタイヤの半径 - BASEY - ばねの縮み (ROD_LENGTH = 0)
-        return (r - load / k_tyre) - sprung / k_spring - P['cgHeightM']
+    # cgHeightM はばね下 (車輪の中心の高さにある) も入れた全体の重心。AC の車体の重心の高さはそこから出す
+    r_load_f = r - load_f / P['tyreRate']
+    r_load_r = r - load_r / tyre_rate_r
+    h_body = (P['massKg'] * P['cgHeightM'] - 2 * hub_f * r_load_f - 2 * hub_r * r_load_r) / body
+
+    def basey(r_load, sprung, k_spring):
+        # 車体の重心の高さ = つぶれたタイヤの半径 - BASEY - ばねの縮み (ROD_LENGTH = 0)
+        return r_load - sprung / k_spring - h_body
 
     def damp(k, mass, zeta):
         return 2 * zeta * math.sqrt(k * mass)
@@ -244,8 +243,9 @@ def geometry(P, layout):
         'load_f': load_f, 'load_r': load_r, 'sprung_f': sprung_f, 'sprung_r': sprung_r,
         'tyre_rate_f': P['tyreRate'], 'tyre_rate_r': tyre_rate_r, 'spring_f': spring_f, 'spring_r': spring_r,
         'inertia_f': P['frontWheelInertia'], 'inertia_r': inertia_r, 'width_f': 0.047, 'width_r': width_r,
-        'basey_f': basey(load_f, sprung_f, P['tyreRate'], spring_f),
-        'basey_r': basey(load_r, sprung_r, tyre_rate_r, spring_r),
+        'h_body': h_body, 'r_load_f': r_load_f, 'r_load_r': r_load_r,
+        'basey_f': basey(r_load_f, sprung_f, spring_f),
+        'basey_r': basey(r_load_r, sprung_r, spring_r),
         'static_f': sprung_f / spring_f, 'static_r': sprung_r / spring_r,
         'damp_bump_f': damp(spring_f, sprung_f / g, 0.5), 'damp_reb_f': damp(spring_f, sprung_f / g, 0.65),
         'damp_bump_r': damp(spring_r, sprung_r / g, 0.5), 'damp_reb_r': damp(spring_r, sprung_r / g, 0.65),
@@ -258,7 +258,8 @@ def geometry(P, layout):
 
 def car_ini(P, car, geo, consumption):
     full_l = P['parallel'] * P['cellMah'] / P['batteryGaugeMahPerL']
-    h = P['cgHeightM']
+    h = geo['h_body']
+    steer_ratio = P['steerLockDeg'] / P['steerWheelAngleDeg']
     return ini_text([
         ('HEADER', [('VERSION', '1')]),
         ('INFO', [('SCREEN_NAME', car['screen']), ('SHORT_NAME', car['short'])]),
@@ -267,12 +268,13 @@ def car_ini(P, car, geo, consumption):
             ('GRAPHICS_OFFSET', vec(0, -h, 0)),
             ('GRAPHICS_PITCH_ROTATION', '0'),
             (';', f'Total mass with the driver, kg. Body {fmt(geo["body"], 2)} kg + unsprung masses.'),
+            (';', f'CG height of the whole car {fmt(P["cgHeightM"])} m, of the body {fmt(h, 4)} m.'),
             ('TOTALMASS', fmt(P['massKg'], 3)),
             (';', 'Box size for the inertia of the body (width, height, length), m.'),
             ('INERTIA', vec(0.45, 0.30, 2.20)),
         ]),
         ('GRAPHICS', [
-            ('DRIVEREYES', vec(0, 0.30, -0.35)),
+            ('DRIVEREYES', vec(0, EYE_HEIGHT - h, -0.35)),
             ('ONBOARD_EXPOSURE', '30'),
             ('OUTBOARD_EXPOSURE', '30'),
             ('ON_BOARD_PITCH_ANGLE', '-3'),
@@ -292,11 +294,12 @@ def car_ini(P, car, geo, consumption):
         ('CONTROLS', [
             ('FFMULT', '4'),
             ('STEER_ASSIST', '1'),
-            (';', 'Steering wheel lock from centre to one side, deg. Front wheels turn lock / ratio at most.'),
+            (';', f'Steering wheel lock from centre to one side, deg. The front wheels turn '
+                  f'{fmt(P["steerWheelAngleDeg"])} deg at most (lock / ratio).'),
             ('STEER_LOCK', fmt(P['steerLockDeg'])),
-            ('STEER_RATIO', fmt(P['steerRatio'])),
-            (';', 'Rack travel per degree of front wheel angle: steering arm 0.07 m x pi / 180.'),
-            ('LINEAR_STEER_ROD_RATIO', fmt(0.07 * math.pi / 180, 6)),
+            ('STEER_RATIO', fmt(steer_ratio, 4)),
+            (';', f'Rack travel per degree of front wheel angle: steering arm {fmt(STEER_ARM)} m x pi / 180.'),
+            ('LINEAR_STEER_ROD_RATIO', fmt(STEER_ARM * math.pi / 180, 6)),
         ]),
         ('FUEL', [
             (';', f'Battery gauge: 1 L = {fmt(P["batteryGaugeMahPerL"])} mAh, full = '
@@ -371,9 +374,8 @@ def engine_ini(P, coast_torque):
         '(see acBatteryUsed in tools/build_car.py). Battery current limit 10 A (breaker).'))
 
 
-def drivetrain_ini(P, layout):
+def drivetrain_ini(P):
     ratio = P['drivenTeeth'] / P['driveTeeth']
-    spool = layout == '3w'
     return ini_text([
         ('HEADER', [('VERSION', '3')]),
         ('TRACTION', [('TYPE', 'RWD')]),
@@ -387,10 +389,9 @@ def drivetrain_ini(P, layout):
             ('FINAL', fmt(ratio, 4)),
         ]),
         ('DIFFERENTIAL', [
-            (';', 'Locked: the two rear wheels of the 3W car act as one wheel.' if spool
-             else 'Open differential.'),
-            ('POWER', '1' if spool else '0'),
-            ('COAST', '1' if spool else '0'),
+            (';', 'Locked: the two AC rear wheels act as the one real rear wheel.'),
+            ('POWER', '1'),
+            ('COAST', '1'),
             ('PRELOAD', '0'),
         ]),
         ('GEARBOX', [
@@ -431,18 +432,18 @@ def drivetrain_ini(P, layout):
     ])
 
 
-def suspension_section(P, geo, front, layout):
+def suspension_section(P, geo, front):
     if front:
         track, basey, hub, spring = P['frontTrackM'], geo['basey_f'], geo['hub_f'], geo['spring_f']
         bump, reb, static = geo['damp_bump_f'], geo['damp_reb_f'], geo['static_f']
-        steer_z = 0.07
+        steer_z = STEER_ARM
         kp_top_z, kp_bot_z = -0.0085, 0.0085   # キャスター約 6 度
     else:
         track, basey, hub, spring = geo['rear_track'], geo['basey_r'], geo['hub_r'], geo['spring_r']
         bump, reb, static = geo['damp_bump_r'], geo['damp_reb_r'], geo['static_r']
-        steer_z = -0.07
+        steer_z = -STEER_ARM
         kp_top_z, kp_bot_z = 0.0, 0.0
-    inboard = 0.20 if front else 0.15
+    inboard = 0.15
     items = [
         ('TYPE', 'DWB'),
         (';', 'Wheel centre height relative to the CG, m.'),
@@ -479,11 +480,11 @@ def suspension_section(P, geo, front, layout):
     return items
 
 
-def suspensions_ini(P, geo, layout):
-    arb_f = 3000 if layout == '3w' else 2000
-    arb_r = 0 if layout == '3w' else 1000
-    rear_note = ('3W car: the single rear wheel is two wheels 2 cm apart, each with half of its mass, spring and tyre.'
-                 if layout == '3w' else '4W car.')
+def suspensions_ini(P, geo):
+    # 後ろは 2 本が 2cm しか離れていないので、車体が傾くのを支えるのは前だけ
+    arb_f = 8000
+    arb_r = 0
+    rear_note = 'The single rear wheel is two AC wheels 2 cm apart, each with half of its mass, spring and tyre.'
     return ini_text([
         ('HEADER', [('VERSION', '2')]),
         ('BASIC', [
@@ -492,8 +493,8 @@ def suspensions_ini(P, geo, layout):
             ('CG_LOCATION', fmt(geo['cg_location'], 4)),
         ]),
         ('ARB', [('FRONT', fmt(arb_f)), ('REAR', fmt(arb_r))]),
-        ('FRONT', suspension_section(P, geo, True, layout)),
-        ('REAR', [(';', rear_note)] + suspension_section(P, geo, False, layout)),
+        ('FRONT', suspension_section(P, geo, True)),
+        ('REAR', [(';', rear_note)] + suspension_section(P, geo, False)),
         ('GRAPHICS_OFFSETS', [
             ('WHEEL_LF', '0'), ('SUSP_LF', '0'), ('WHEEL_RF', '0'), ('SUSP_RF', '0'),
             ('WHEEL_LR', '0'), ('SUSP_LR', '0'), ('WHEEL_RR', '0'), ('SUSP_RR', '0'),
@@ -505,7 +506,8 @@ def suspensions_ini(P, geo, layout):
             ('DEBUG_LOG', '0'),
         ]),
     ], comment=(
-        f'Wheelbase {fmt(P["wheelbaseM"])} m, CG height {fmt(P["cgHeightM"])} m (estimates).\n{rear_note}'))
+        f'3W car: wheelbase {fmt(P["wheelbaseM"])} m, front track {fmt(P["frontTrackM"])} m, '
+        f'CG height {fmt(P["cgHeightM"])} m (team).\n{rear_note}'))
 
 
 def tyre_section(P, geo, front):
@@ -578,9 +580,8 @@ def thermal_section():
     ]
 
 
-def tyres_ini(P, geo, layout):
-    note = ('3W car: each of the two rear tyres is half of the single rear tyre (rate, inertia, width, load).'
-            if layout == '3w' else '4W car.')
+def tyres_ini(P, geo):
+    note = 'Each of the two AC rear tyres is half of the single real rear tyre (rate, inertia, width, load).'
     return ini_text([
         ('HEADER', [('VERSION', '10')]),
         ('COMPOUND_DEFAULT', [('INDEX', '0')]),
@@ -628,13 +629,22 @@ def aero_ini(P):
     ], comment='CFRP cowl. Drag = 0.5 x air density x v^2 x Cd x area. No lift. Drive at 20 C in AC.')
 
 
+def brake_values(P):
+    """AC の MAX_TORQUE と FRONT_SHARE。AC は前輪 1 本に MAX_TORQUE x FRONT_SHARE、後輪 1 本 (AC では 2 本の片方) に
+    MAX_TORQUE x (1 - FRONT_SHARE) をかけるので、本当の後輪 1 本のブレーキは 2 本に半分ずつ"""
+    max_t = P['frontBrakeNm'] + P['rearBrakeNm'] / 2
+    return max_t, (P['frontBrakeNm'] / max_t if max_t > 0 else 0.5)
+
+
 def brakes_ini(P):
+    max_t, front_share = brake_values(P)
     return ini_text([
         ('HEADER', [('VERSION', '1')]),
         ('DATA', [
-            (';', 'Each front wheel gets MAX_TORQUE x FRONT_SHARE, each rear wheel MAX_TORQUE x (1 - FRONT_SHARE).'),
-            ('MAX_TORQUE', fmt(P['brakeTorqueNm'])),
-            ('FRONT_SHARE', fmt(P['brakeFront'])),
+            (';', f'Bicycle brakes: {fmt(P["frontBrakeNm"])} Nm on each front wheel, {fmt(P["rearBrakeNm"])} Nm on the rear wheel.'),
+            (';', 'Each front wheel gets MAX_TORQUE x FRONT_SHARE, each of the two AC rear wheels MAX_TORQUE x (1 - FRONT_SHARE).'),
+            ('MAX_TORQUE', fmt(max_t, 3)),
+            ('FRONT_SHARE', fmt(front_share, 4)),
             ('HANDBRAKE_TORQUE', '0'),
             ('COCKPIT_ADJUSTABLE', '0'),
             ('ADJUST_STEP', '1'),
@@ -744,12 +754,14 @@ def driver3d_ini(P):
     ])
 
 
-def colliders_ini():
+def colliders_ini(P, geo):
+    size_y = 0.08
+    centre_y = GROUND_CLEARANCE + size_y / 2 - geo['h_body']
     return ini_text([
         ('COLLIDER_0', [
-            (';', 'Box under the car (from the CG, m). Its bottom is 6 cm above the ground.'),
-            ('CENTRE', vec(0, -0.13, 0)),
-            ('SIZE', vec(0.50, 0.10, 1.50)),
+            (';', f'Box under the car (from the CG, m). Its bottom is {fmt(GROUND_CLEARANCE * 100)} cm above the ground.'),
+            ('CENTRE', vec(0, centre_y, 0)),
+            ('SIZE', vec(round(P['frontTrackM'] - 0.06, 3), size_y, round(P['wheelbaseM'], 3))),
         ]),
     ])
 
@@ -801,6 +813,8 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
         f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
         f'モーター ミツバ M1048 (24V、自動進角・可変界磁)、スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
         f'IRC EC-R 20x1.75、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
+        f'ホイールベース {fmt(P["wheelbaseM"])}m、トレッド {fmt(P["frontTrackM"])}m、重心の高さ {fmt(P["cgHeightM"])}m、'
+        f'前輪の切れ角 左右 {fmt(P["steerWheelAngleDeg"])}°、ブレーキは自転車のもの。'
         f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>'
         f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
         f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
@@ -846,12 +860,10 @@ def write(path, text):
 
 def build_car(P, car, out_root, consumption=None):
     """1 台分を書き出す。consumption が None なら、全開の 1 周で合わせて決める (2 回書く)"""
-    layout = car['layout']
     car = dict(car)
     car['note_en'] = ('3W car: two front wheels steer, one rear wheel driven by chain '
-                      '(two AC wheels 2 cm apart act as one).' if layout == '3w'
-                      else '4W car: two front wheels steer, two rear wheels driven.')
-    geo = geometry(P, layout)
+                      '(two AC wheels 2 cm apart act as one).')
+    geo = geometry(P)
     curve = motor_torque_curve(P)
     coast = m.MOTOR.ke * m.MOTOR.i_fric / P['chainEff']
     car_dir = os.path.join(out_root, car['id'])
@@ -862,10 +874,10 @@ def build_car(P, car, out_root, consumption=None):
         'power.lut': lut_text(curve),
         'coast.lut': lut_text([(0, 0), (20, 0), (1780, -coast), (2600, -coast * (2600 - 20) / (1780 - 20))]),
         'throttle.lut': lut_text([(x, x) for x in range(0, 101, 10)], nd=1),
-        'drivetrain.ini': drivetrain_ini(P, layout),
+        'drivetrain.ini': drivetrain_ini(P),
         'final.rto': final_rto(P),
-        'suspensions.ini': suspensions_ini(P, geo, layout),
-        'tyres.ini': tyres_ini(P, geo, layout),
+        'suspensions.ini': suspensions_ini(P, geo),
+        'tyres.ini': tyres_ini(P, geo),
         'ecr_wear.lut': lut_text([(0, 100), (10000, 100)], nd=1),
         'ecr_tcurve.lut': lut_text([(-20, 1), (0, 1), (100, 1), (200, 1)], nd=2),
         'aero.ini': aero_ini(P),
@@ -880,7 +892,7 @@ def build_car(P, car, out_root, consumption=None):
         'ambient_shadows.ini': simple_ini([('SETTINGS', [('WIDTH', '0.7'), ('LENGTH', '2')])]),
         'lods.ini': lods_ini(car),
         'driver3d.ini': driver3d_ini(P),
-        'colliders.ini': colliders_ini(),
+        'colliders.ini': colliders_ini(P, geo),
         'ai.ini': ai_ini(),
         'sounds.ini': sounds_ini(),
         # 3D モデルの部品 (ライト・ミラー・計器) の名前は借りる車ごとに違うので、空にしておく
