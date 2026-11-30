@@ -38,7 +38,7 @@ PARAM_TABLE = [
     ('massKg', 85.5, 'kg', 'チーム', '総重量 (ドライバー込み。2026-11 に 3 輪の荷重を測った: 左 31・右 31・後 23.5kg)'),
     ('crr', 0.003, '', '見積もり', '転がり抵抗係数 (上位チーム並み)'),
     ('cdA', 0.075 * 0.215, 'm2', 'チーム', '空気抵抗係数 x 前面投影面積 (2026-11 にチームから: Cd 0.075 x A 0.215m2 = 0.016125)'),
-    ('tireDiameterM', 0.50, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 20x1.75、ETRTO 47-406)'),
+    ('tireDiameterM', 0.35, 'm', 'チーム', 'タイヤの外径 (3 輪とも 14 インチ: 2026-11 にチームから。外径は 14x1.75 (ETRTO 47-254) として見積もり)'),
     ('tyrePressureBar', 4.9, 'bar', 'チーム', 'タイヤの空気圧'),
     ('driveTeeth', 25, '', 'チーム', 'ドライブスプロケットの歯数'),
     ('drivenTeeth', 60, '', 'チーム', 'ドリブンスプロケットの歯数'),
@@ -65,8 +65,8 @@ PARAM_TABLE = [
     ('frontWeight', 62.0 / 85.5, '', 'チーム', '前輪 2 本にかかる重さの割合 (測った荷重 左 31 + 右 31 = 62kg / 合計 85.5kg、前 7.25 : 後 2.75)'),
     ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
     ('rearHubKg', 3.0, 'kg', '見積もり', '後輪 1 本ぶんのばね下の重さ (スプロケット込み)'),
-    ('frontWheelInertia', 0.040, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (20 インチのホイールとタイヤ)'),
-    ('rearWheelInertia', 0.050, 'kg*m2', '見積もり', '後輪 1 本の回転の慣性モーメント (スプロケット込み)'),
+    ('frontWheelInertia', 0.020, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (14 インチのホイールとタイヤ)'),
+    ('rearWheelInertia', 0.025, 'kg*m2', '見積もり', '後輪 1 本の回転の慣性モーメント (スプロケット込み)'),
     ('motorInertia', 0.003, 'kg*m2', '見積もり', 'モーターの回転子の慣性モーメント (AC で安定するように少し大きめ)'),
     ('tyreRate', 70000.0, 'N/m', '見積もり', 'タイヤ 1 本の縦のばね (4.9bar の 47mm 幅のタイヤ)'),
     ('tyreMuY', 0.90, '', '見積もり', 'タイヤの横のグリップ (摩擦係数。2026-11 に 0.85 から少し上げた)'),
@@ -532,12 +532,12 @@ def suspensions_ini(P, geo):
 def tyre_section(P, geo, front):
     load = geo['load_f'] if front else geo['load_r']
     return [
-        ('NAME', 'IRC EC-R 20x1.75'),
+        ('NAME', 'Eco tyre 14in'),
         ('SHORT_NAME', 'ECR'),
         ('WIDTH', fmt(geo['width_f'] if front else geo['width_r'], 4)),
         ('RADIUS', fmt(P['tireDiameterM'] / 2, 4)),
         (';', '406 mm bead seat; the Kunos guide adds one inch to the rim radius.'),
-        ('RIM_RADIUS', '0.2157'),
+        ('RIM_RADIUS', fmt(P['tireDiameterM'] / 2 - 0.0343, 4)),
         ('ANGULAR_INERTIA', fmt(geo['inertia_f'] if front else geo['inertia_r'], 4)),
         ('DAMP', fmt(round(geo['tyre_damp_f'] if front else geo['tyre_damp_r']), 0)),
         ('RATE', fmt(geo['tyre_rate_f'] if front else geo['tyre_rate_r'], 0)),
@@ -608,7 +608,7 @@ def tyres_ini(P, geo):
         ('REAR', tyre_section(P, geo, False)),
         ('THERMAL_FRONT', thermal_section()),
         ('THERMAL_REAR', thermal_section()),
-    ], comment=f'Eco tyre IRC EC-R 20x1.75 (ETRTO 47-406), {fmt(P["tyrePressureBar"])} bar. Grip values are estimates.\n{note}')
+    ], comment=f'Eco tyre 14 inch (outer diameter {fmt(P["tireDiameterM"])} m, estimate), {fmt(P["tyrePressureBar"])} bar. Grip values are estimates.\n{note}')
 
 
 def body_cd(P):
@@ -833,7 +833,7 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
     desc = (
         f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
         f'モーター ミツバ M1048 (24V、自動進角・可変界磁)、スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
-        f'IRC EC-R 20x1.75、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
+        f'タイヤ 14 インチ (3 輪とも)、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
         f'ホイールベース {fmt(P["wheelbaseM"])}m、トレッド {fmt(P["frontTrackM"])}m、重心の高さ {fmt(P["cgHeightM"])}m、'
         f'前後の重さ {fmt(P["frontWeight"] * 10)}:{fmt((1 - P["frontWeight"]) * 10)}、最小回転半径 {fmt(P["minTurnRadiusM"])}m、'
         f'サスペンションなし、ブレーキは前 2 輪がディスク・後輪がワイヤー (自転車のもの)。'

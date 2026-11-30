@@ -239,8 +239,8 @@ def main():
     # 当たり判定
     (x0, y0, z0), (x1, y1, z1) = box_cg
     check(abs(x1 - 0.30) < 1e-4 and abs(x0 + 0.30) < 1e-4, '当たり判定の箱の幅 = 車体の幅')
-    check(abs(y0 - (phys['floor_y'] + gy)) < 1e-6 and abs(y1 - (2 * phys['radius_f'] + gy)) < 1e-4,
-          '当たり判定の箱は、床の当たり判定の高さから、タイヤのいちばん上まで (重心からの座標)')
+    check(abs(y0 - (phys['floor_y'] + gy)) < 1e-6 and abs(y1 - (max(0.45, 2 * phys['radius_f']) + gy)) < 1e-4,
+          '当たり判定の箱は、床の当たり判定の高さから、車体かタイヤのいちばん上まで (重心からの座標)')
     check(abs(z0 - min(-1.30 + shift_z, z_r - phys['radius_r']) - gz) < 1e-4 and abs(z1 - (1.30 + shift_z + gz)) < 1e-4,
           '当たり判定の箱の前後 = 車体と後輪を囲む')
     col = bm.read_kn5(bm.write_kn5(bm.collider_kn5(box_cg)))
