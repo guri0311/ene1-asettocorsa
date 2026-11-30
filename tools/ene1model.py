@@ -100,6 +100,7 @@ def grade_at(d):
 #  モーター M1048 (24V 仕様) — メーカーの特性図から (suzuka-sim.js の MOTOR と同じ)
 #   回転数: 無負荷 1780rpm、電流 1A ごとに 9.18rpm 下がる (24V)
 #   効率: 1A で約 55%、2A で約 77%、4A で約 87%、13A 付近で最大 約 91.5%、25A で約 89.5%
+#   可変界磁はドライバーが 5 段で切り替える (チーム)。5 段目は無負荷 約 110km/h (チームの見立て)
 class _Motor:
     v_ref = 24.0
     nl_rpm = 1780.0
@@ -122,7 +123,7 @@ OCV = [(0, 1.36), (0.05, 1.30), (0.2, 1.27), (0.5, 1.24), (0.8, 1.20), (0.9, 1.1
 SIM_DEFAULTS = {
     'massKg': 70.0, 'crr': 0.003, 'cdA': 0.05, 'airDensity': 1.2,
     'tireDiameterM': 0.50, 'gearRatio': 60 / 25, 'chainEff': 0.97, 'ctrlEff': 0.97,
-    'motorMaxA': 30.0, 'maxDuty': 0.98, 'fieldMin': 0.75, 'fieldLoss': 2.0,
+    'motorMaxA': 30.0, 'maxDuty': 0.98, 'fieldMin': 0.635, 'fieldSteps': 5, 'fieldLoss': 2.0,
     'motorDragWhenCoasting': True,
     'series': 20, 'parallel': 2, 'cellMah': 1900.0, 'cellOhm': 0.020, 'cutoffCellV': 0.95,
     'maxCurrentA': 10.0,
@@ -152,32 +153,42 @@ class Battery:
 
 def drive(f_want, v, used_ah, bat, p, cap_a):
     """欲しいタイヤの力 f_want [N]、速さ v [m/s] のときの、実際の力・電池の電流・モーター電流・界磁。
-    suzuka-sim.js の drive() と同じ。界磁 k (1 = 特性図のまま) はいちばん大きな力が出るものを選ぶ"""
+    suzuka-sim.js の drive() と同じ。界磁の段 k (1 = 特性図のまま) は、いちばん大きな力が出るものを選ぶ
+    (ドライバーがすぐに切り替える)。欲しい力が出るなら、いちばん強い界磁のままにする。
+    モーター電流は「欲しい電流」「電池の電流の上限」「電圧の上限」のいちばん小さいもの。電池の電圧は電流で
+    下がるので、上限は電池の式と合わせて式で解く"""
     rw = p['tireDiameterM'] / 2
     w = max(v / rw * p['gearRatio'], 1e-3)
     ocv = bat.ocv(used_ah)
     v_cut = p['cutoffCellV'] * p['series']
+    R = bat.r
+    eta = p['ctrlEff']
     to_torque = rw / (p['gearRatio'] * p['chainEff'])
-    ib_cap = min(cap_a, max(0.0, (ocv - v_cut) / bat.r))
+    ib_cap = min(cap_a, max(0.0, (ocv - v_cut) / R))
     best = {'force': 0.0, 'ib': 0.0, 'vb': ocv, 'im': 0.0, 'k': 1.0}
-    steps = 6
-    for s in range(steps + 1):
-        k = 1 - (1 - p['fieldMin']) * s / steps
+    n = max(1, int(round(p['fieldSteps'])))
+    for s in range(n):
+        k = 1.0 if n == 1 else 1 - (1 - p['fieldMin']) * s / (n - 1)
         ke = MOTOR.ke * k
         rc = MOTOR.r_copper * (1 + p['fieldLoss'] * (1 - k))
         i_f = MOTOR.i_fric / k
-        im = min(f_want * to_torque / ke + i_f, p['motorMaxA'])
-        ib = 0.0
-        vb = ocv
-        for _ in range(4):
-            im_full = (vb * p['maxDuty'] - ke * w) / MOTOR.r_droop
-            im = max(0.0, min(im, im_full))
-            ib = (ke * w * im + rc * im * im) / (vb * p['ctrlEff'])
-            if ib > ib_cap:
-                c = ib_cap * vb * p['ctrlEff']
-                im = (-ke * w + math.sqrt(ke * ke * w * w + 4 * rc * c)) / (2 * rc)
-                ib = ib_cap
-            vb = ocv - ib * bat.r
+        e = ke * w
+        d = p['maxDuty']
+        r = MOTOR.r_droop
+        im_want = min(f_want * to_torque / ke + i_f, p['motorMaxA'])
+        # 電池の電流の上限: rc*i^2 + e*i = ib_cap*(ocv - R*ib_cap)*eta
+        c = ib_cap * (ocv - R * ib_cap) * eta
+        im_cur = (-e + math.sqrt(e * e + 4 * rc * c)) / (2 * rc)
+        # 電圧の上限: i = (d*V - e)/r と 電池 V*(ocv - V)/R*eta = e*i + rc*i^2 を合わせた V の 2 次式 (大きい方の解)
+        qa = -eta / R - rc * d * d / (r * r)
+        qb = eta * ocv / R - e * d / r + 2 * rc * d * e / (r * r)
+        qc = e * e / r - rc * e * e / (r * r)
+        disc = qb * qb - 4 * qa * qc
+        im_volt = 0.0 if disc < 0 else (d * ((-qb - math.sqrt(disc)) / (2 * qa)) - e) / r
+        im = max(0.0, min(im_want, im_cur, im_volt))
+        pw = e * im + rc * im * im
+        ib = (ocv - math.sqrt(max(0.0, ocv * ocv - 4 * R * pw / eta))) / (2 * R)
+        vb = ocv - ib * R
         force = ke * (im - i_f) / to_torque if im > i_f else 0.0
         if force > best['force'] + 1e-6:
             best = {'force': force, 'ib': ib, 'vb': vb, 'im': im, 'k': k}
@@ -379,7 +390,8 @@ def f3(s):
 #     エンジンのトルク   T = ((power.lut(rpm) - C) x gas + C) x rho x 0.82630974   (C = 惰性の引きずり、負の値。20C で係数 1.0)
 #                        rpm が MINIMUM より下なら T = max(15, T) (アイドルを保つ力)
 #     惰性の引きずり     C = -TORQUE x (rpm - MINIMUM) / (RPM - MINIMUM)   (COAST_REF、NON_LINEARITY=0 のとき)
-#     駆動系             効率の項はない (power.lut が損失を引いたあとの値)
+#     駆動系             効率の項はない (power.lut が損失を引いたあとの値)。ギアは全開でタイヤの力がいちばん大きいものに
+#                        すぐ切り替える (ギア = 可変界磁の段。変速のロスはない)
 #     転がり抵抗         各タイヤ: 荷重 x 0.001 x (ROLLING_RESISTANCE_0 + ROLLING_RESISTANCE_1 x v^2)
 #                        (空気圧が PRESSURE_IDEAL のとき。PRESSURE_RR_GAIN=0 なら空気圧によらない)
 #     空気抵抗           0.5 x rho x v^2 x CD(lut) x CD_GAIN x CHORD x SPAN
@@ -421,7 +433,8 @@ class ACCar:
         self.coast2 = 0.0 if v14 == 0 else c_t / (v14 * v14)
 
         gears = drv['GEARS']
-        self.gear1 = float(gears['GEAR_1'])
+        self.gears = [float(gears[f'GEAR_{n}']) for n in range(1, int(gears['COUNT']) + 1)]
+        self.gear1 = self.gears[0]
         self.final = float(gears['FINAL'])
         gb_inertia = float(drv.get('GEARBOX', {}).get('INERTIA', '0') or 0)
         self.gearbox_inertia = gb_inertia if gb_inertia else 0.02
@@ -448,6 +461,23 @@ class ACCar:
 
     def ratio(self, final=None):
         return self.gear1 * (self.final if final is None else final)
+
+    def ratios(self, final=None):
+        """ギアごとの、モーター (エンジン) からタイヤまでの比 (ギア x FINAL)"""
+        f = self.final if final is None else final
+        return [g * f for g in self.gears]
+
+    def best_gear(self, v, rho, final=None):
+        """速さ v [m/s] で、全開のときタイヤの力がいちばん大きいギアの比。ドライバーがすぐに切り替える運転
+        (ギア = 可変界磁の段。変速のロスはない)。同じなら低いギア (界磁が強い) を選ぶ"""
+        rr = self.tyre_r['radius']
+        best, best_f = None, -1e18
+        for ratio in self.ratios(final):
+            rpm = v / rr * ratio * 60 / (2 * math.pi)
+            f = self.engine_torque(rpm, 1.0, rho)[0] * ratio
+            if f > best_f + 1e-9:
+                best, best_f = ratio, f
+        return best
 
     def power_lut_max(self):
         """power.lut の最大トルク [N*m] と最大の出力 [W] (AC の表示と同じく 50rpm ごとに調べる)"""
@@ -502,13 +532,12 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
     ratio = acc.ratio(final)
     rr = acc.tyre_r['radius']
     m = acc.mass
-    m_eff = acc.effective_mass(ratio)
     p = {'chicaneKmh': chicane_kmh, 'brakeDecel': brake_decel}
     rr_front = acc.cg_location
     if current_model is not None:
         cm = dict(SIM_DEFAULTS)
         cm.update(current_model)
-        cm['gearRatio'] = ratio
+        cm['gearRatio'] = ratio   # スプロケットの比 (界磁の段は drive() が選ぶ)
         cm_bat = Battery(cm)
         cm_used = (cm['freezeBatteryAt'] or 0) * cm_bat.cap_ah
     results = []
@@ -535,6 +564,8 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
                 f_roll = 0.0 if v == 0 else f_roll
             f_grav = m * G * sin_t
             f_res = f_aero + f_roll + f_grav
+            ratio = acc.best_gear(v, rho, final)
+            m_eff = acc.effective_mass(ratio)
             rpm = v / rr * ratio * 60 / (2 * math.pi)
             lim = speed_limit(d, p)
             brake = 0.0
@@ -574,17 +605,17 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
                 trace.append((d, v))
         results.append({'lapS': t, 'fuelL': fuel, 'rpmGas': rpm_gas, 'mAh': mah, 'trace': trace})
         t_all += t
-    return {'laps': results, 'topKmh': top, 'rho': rho, 'totalS': t_all, 'massEff': m_eff, 'ratio': ratio}
+    return {'laps': results, 'topKmh': top, 'rho': rho, 'totalS': t_all, 'ratio': acc.ratio(final)}
 
 
 def ac_top_speed_flat(acc, temp_c=20.0, final=None):
     """平らな所で全開のときに釣り合う速さ [km/h]"""
     rho = 1.2922 - 0.0041 * temp_c
-    ratio = acc.ratio(final)
     rr = acc.tyre_r['radius']
     lo, hi = 1.0, 60.0
     for _ in range(60):
         v = (lo + hi) / 2
+        ratio = acc.best_gear(v, rho, final)
         rpm = v / rr * ratio * 60 / (2 * math.pi)
         t_eng, _ = acc.engine_torque(rpm, 1.0, rho)
         f_drive = t_eng * ratio / rr

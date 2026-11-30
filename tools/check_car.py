@@ -283,6 +283,18 @@ def check_values(car, rep, P):
     rep.ok(acc.cl == 0, '揚力がない')
 
     # モーター
+    # 可変界磁の段 = ギア (1 速は界磁そのまま。シフトアップで界磁を弱める)
+    k = b.field_ratios(P)
+    rep.ok(len(acc.gears) == int(P['fieldSteps']) and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
+           f'ギア {int(P["fieldSteps"])} 段 = 可変界磁の段 (1 速は界磁そのまま)', ', '.join(f'{x:g}' for x in acc.gears))
+    nl_kmh = m.MOTOR.nl_rpm / acc.gears[-1] / (P['drivenTeeth'] / P['driveTeeth']) * 2 * math.pi / 60 * P['tireDiameterM'] / 2 * 3.6
+    rep.ok(100 <= nl_kmh <= 120, 'いちばん上のギア (界磁をいちばん弱めた段) の無負荷の速さ (24V) が約 110km/h (チームの見立て)',
+           f'{nl_kmh:.1f} km/h')
+    gb = ini['drivetrain']['GEARBOX']
+    rep.ok(float(gb['CHANGE_UP_TIME']) <= 20 and float(gb['CHANGE_DN_TIME']) <= 20 and float(gb['AUTO_CUTOFF_TIME']) == 0
+           and float(ini['drivetrain']['AUTO_SHIFTER']['GAS_CUTOFF_TIME']) == 0,
+           '界磁の切り替えは速く、アクセルを戻さない (変速の時間 20ms 以下、アクセルを切らない)',
+           f'{gb["CHANGE_UP_TIME"]} / {gb["CHANGE_DN_TIME"]} ms')
     t_max, p_max = acc.power_lut_max()
     rep.ok(3.0 <= t_max <= 4.5, 'power.lut の最大トルク (モーター 30A x チェーンの効率)', f'{t_max:.3f} N*m')
     rep.ok(150 <= p_max <= 230, 'power.lut の最大の出力 (電池 10A から)', f'{p_max:.0f} W')
@@ -312,7 +324,9 @@ def check_driving(car, acc, rep, P, quick):
     # 平らな所の最高速
     v_ac = m.ac_top_speed_flat(acc, temp_c=20)
     v_sim = m.sim_top_speed_flat(sp)
-    rep.ok(close(v_ac, v_sim, abs_=0.6), '平らな所の全開の速さが鈴鹿シミュと合う', f'AC {v_ac:.2f} / シミュ {v_sim:.2f} km/h')
+    # 可変界磁の段を AC のギアにしたので、界磁を弱めたときに増える銅損 (fieldLoss) と摩擦の変わり方は AC に入らない。
+    # 界磁をいちばん弱める最高速のあたりで AC が 1km/h ほど速く出るので、1.5km/h まで合っていればよいとする
+    rep.ok(close(v_ac, v_sim, abs_=1.5), '平らな所の全開の速さが鈴鹿シミュと合う (1.5km/h 以内)', f'AC {v_ac:.2f} / シミュ {v_sim:.2f} km/h')
 
     # 1 周 (全開と控えめ)
     cruises = [(120, '全開 (10A)'), (61.3, '控えめ (平らな所 61.3km/h)')]
