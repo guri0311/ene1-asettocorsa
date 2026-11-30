@@ -25,7 +25,7 @@ INSTALLER = 'python'
 PS_ARGS = {
     '--ac': '-AC', '--donor': '-Donor', '--sound-donor': '-SoundDonor', '--dry-run': '-DryRun',
     '--list-donors': '-ListDonors', '--remove': '-Remove', '--no-sound': '-NoSound',
-    '--skin-from-donor': '-SkinFromDonor',
+    '--skin-from-donor': '-SkinFromDonor', '--model': '-Model', '--no-model': '-NoModel',
 }
 
 
@@ -107,10 +107,11 @@ def main():
         code, out = run(ac, '--list-donors')
         check(code == 0 and 'abarth500' in out and 'modcar' in out, '借りられる車の一覧')
 
-        code, out = run(ac, '--donor', 'abarth500', '--dry-run')
+        # リポジトリの model/ にチームの 3D モデルがあっても使わないように、借りる確認は --no-model を付ける
+        code, out = run(ac, '--donor', 'abarth500', '--no-model', '--dry-run')
         check(code == 0 and not os.path.exists(d), '--dry-run ではファイルを変えない')
 
-        code, out = run(ac, '--donor', 'abarth500')
+        code, out = run(ac, '--donor', 'abarth500', '--no-model')
         check(code == 0, '入れる (Kunos の車から借りる)')
         check(open(os.path.join(d, f'{cid}.kn5')).read() == 'kunos abarth500.kn5', '3D モデル (LOD のいちばん近いもの) を車の名前で')
         check(os.path.exists(os.path.join(d, 'collider.kn5')), '当たり判定')
@@ -128,7 +129,7 @@ def main():
 
         # 自分のスキンを足してから、別の車から借り直す
         touch(os.path.join(d, 'skins', 'mine', 'ui_skin.json'), '{}')
-        code, out = run(ac, '--donor', 'modcar')
+        code, out = run(ac, '--donor', 'modcar', '--no-model')
         check(code == 0, '借り直す (MOD の車から、ドライバーなし)')
         check(open(os.path.join(d, f'{cid}.kn5')).read() == 'mod modcar_main.kn5', '3D モデルが入れ替わる')
         check(not os.path.exists(os.path.join(d, 'driver_base_pos.knh'))
@@ -139,23 +140,50 @@ def main():
         check(f'event:/cars/{cid}/engine_ext' in guids and 'bank:/common' in guids, 'MOD の車の GUIDs.txt から')
         check(os.path.exists(os.path.join(d, 'skins', 'mine', 'ui_skin.json')), '自分で足したスキンは残す')
 
+        # チームの 3D モデル (tools/build_model.py が model/ に書くもの。ここでは中身のない作りもの)
+        team = os.path.join(tmp, 'team_model')
+        touch(os.path.join(team, f'{cid}.kn5'), 'team body')
+        touch(os.path.join(team, 'collider.kn5'), 'team collider')
+        code, out = run(ac, '--model', team)
+        check(code == 0, 'チームの 3D モデルで入れる (--donor なしなら、音と影は abarth500 から)')
+        check(open(os.path.join(d, f'{cid}.kn5')).read() == 'team body', 'チームの 3D モデルを車の名前で')
+        check(open(os.path.join(d, 'collider.kn5')).read() == 'team collider', 'チームの当たり判定')
+        check(open(os.path.join(d, 'body_shadow.png')).read() == 'kunos body_shadow.png'
+              and open(os.path.join(d, 'sfx', f'{cid}.bank')).read() == 'kunos sfx/abarth500.bank', '影と音は abarth500 から')
+        check(not os.path.exists(os.path.join(d, 'data', 'driver3d.ini'))
+              and not os.path.exists(os.path.join(d, 'driver_base_pos.knh'))
+              and not os.path.exists(os.path.join(d, 'animations')), 'チームの 3D モデルはドライバーなし')
+        check(os.path.exists(os.path.join(d, 'skins', 'mine', 'ui_skin.json')), '自分で足したスキンは残す (チームの 3D モデル)')
+        os.remove(os.path.join(team, 'collider.kn5'))
+        code, out = run(ac, '--model', team, '--donor', 'modcar')
+        check(code == 0 and open(os.path.join(d, f'{cid}.kn5')).read() == 'team body'
+              and open(os.path.join(d, 'collider.kn5')).read() == 'mod collider.kn5'
+              and open(os.path.join(d, 'sfx', f'{cid}.bank')).read() == 'mod sfx/modcar.bank',
+              'チームの 3D モデルに当たり判定がなければ、音と当たり判定を --donor の車から借りる')
+        code, out = run(ac, '--model', os.path.join(tmp, 'no_model_here'))
+        check(code != 0, 'チームの 3D モデルのフォルダに kn5 がないとエラー')
+        code, out = run(ac, '--donor', 'abarth500', '--no-model')
+        check(code == 0 and open(os.path.join(d, f'{cid}.kn5')).read() == 'kunos abarth500.kn5'
+              and os.path.exists(os.path.join(d, 'data', 'driver3d.ini'))
+              and os.path.exists(os.path.join(d, 'driver_base_pos.knh')), '借りる車の 3D モデルとドライバーに戻せる')
+
         # 前のバージョンの 4 輪の車 (ene1_kv40_4w) は、入れるときに知らせ、--remove で消す
         old = os.path.join(cars, 'ene1_kv40_4w')
         touch(os.path.join(old, 'data', 'car.ini'), f'; {MARK}\n[HEADER]\nVERSION=1\n')
-        code, out = run(ac, '--donor', 'abarth500')
+        code, out = run(ac, '--donor', 'abarth500', '--no-model')
         check(code == 0 and 'ene1_kv40_4w' in out, '前のバージョンの 4 輪の車が入っていると知らせる')
         code, out = run(ac, '--remove')
         check(code == 0 and not os.path.exists(d) and not os.path.exists(old), '消す (前のバージョンの 4 輪の車も)')
 
         # このスクリプトで入れたものでない車は上書きしない・消さない
         touch(os.path.join(d, 'data', 'car.ini'), '[HEADER]\nVERSION=1\n')
-        code, out = run(ac, '--donor', 'abarth500')
+        code, out = run(ac, '--donor', 'abarth500', '--no-model')
         check(code != 0 and open(os.path.join(d, 'data', 'car.ini')).read().startswith('[HEADER]'),
               'ほかの人の同じ名前の車は上書きしない')
         code, out = run(ac, '--remove')
         check(os.path.exists(d), 'ほかの人の同じ名前の車は消さない')
 
-        code, out = run(ac, '--donor', 'nothing')
+        code, out = run(ac, '--donor', 'nothing', '--no-model')
         check(code != 0, 'ない車を指定するとエラー')
 
     print()

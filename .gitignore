@@ -14,6 +14,13 @@ content/cars/*/animations/
 content/cars/*/texture/
 content/cars/*/*_shadow.png
 
+# チームの 3D モデル (Blender・FBX と、tools/build_model.py が作る kn5)。公開のリポジトリなので、
+# チームがよいと言うまで入れない
+model/
+*.blend
+*.blend1
+*.fbx
+
 # エディタ
 .vscode/
 .idea/

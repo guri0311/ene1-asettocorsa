@@ -8,7 +8,8 @@
   python3 tools/build_car.py --check                  リポジトリの content/cars/ が、いまの値で作ったものと同じか確かめる (CI 用)
 
 値の多くは、guri0311/ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim/suzuka-sim.js) と同じ。
-鈴鹿シミュの値を変えたら、ここも合わせる。3D モデルは作らない (tools/install_car.py でほかの車から借りる)。
+鈴鹿シミュの値を変えたら、ここも合わせる。3D モデルはここでは作らない (チームのモデルを tools/build_model.py で
+物理のデータに合わせて使う。なければ tools/install_car.py でほかの車から借りる)。
 
 書き出す ini と lut は ASCII だけで、コメントは行の頭の ';' にする (AC の読み取りに合わせる。
 値の後ろにコメントを書くと、ファイル名に空白が付くことがある)。
@@ -74,7 +75,7 @@ PARAM_TABLE = [
      'サスペンションはない (チーム)。AC にはばねが要るので、ばね下の振動数がこの値になる硬さにする '
      '(AC が安定して計算できる範囲でいちばん硬い。上下に揺れるのはほとんどタイヤのつぶれ)'),
     ('minTurnRadiusM', 8.0, 'm', 'チーム', '最小回転半径。前輪の切れ角は asin(ホイールベース / これ) で約 8.8 度'),
-    ('steerLockDeg', 90.0, 'deg', '見積もり', 'ハンドルを片側に回せる角度 (AC のハンドルの回る範囲)'),
+    ('steerLockDeg', 5.0, 'deg', 'チーム', 'ハンドルを片側に回せる角度 (2026-11 にチームから: 片側 5°)。AC のハンドルの回る範囲になる'),
     ('frontBrakeNm', 60.0, 'N*m', '見積もり',
      '前 2 輪のディスクブレーキ 1 つの強さ (いちばん強く握ったとき)。前 2 輪がディスクで後輪がワイヤーなのはチーム'),
     ('rearBrakeNm', 40.0, 'N*m', '見積もり', '後輪のワイヤー (ケーブル) で引くブレーキの強さ (ディスクより弱いと見積もった)'),
@@ -94,8 +95,9 @@ CARS = [
 # 1 本の後輪を見立てる 2 本の間隔 [m]
 REAR_TRACK_3W = 0.02
 
-# 見積もりの寸法 [m]: ドライバーの目の高さ (地面から)、車体の底の高さ (地面から)、ステアリングのアームの長さ
-EYE_HEIGHT = 0.50
+# 見積もりの寸法 [m]: ドライバーの目の高さ (地面から。チームの 3D モデルのキャノピーの中で、いちばん高い所 0.48m より下)、
+# 車体の底の高さ (地面から)、ステアリングのアームの長さ
+EYE_HEIGHT = 0.40
 GROUND_CLEARANCE = 0.06
 STEER_ARM = 0.07
 
@@ -279,7 +281,7 @@ def car_ini(P, car, geo, consumption):
         ('HEADER', [('VERSION', '1')]),
         ('INFO', [('SCREEN_NAME', car['screen']), ('SHORT_NAME', car['short'])]),
         ('BASIC', [
-            (';', 'The 3D model is borrowed from another car (tools/install_car.py); its origin is put on the ground.'),
+            (';', 'The origin of the 3D model is on the ground under the CG (tools/build_model.py makes the team model so).'),
             ('GRAPHICS_OFFSET', vec(0, -h, 0)),
             ('GRAPHICS_PITCH_ROTATION', '0'),
             (';', f'Total mass with the driver, kg. Body {fmt(geo["body"], 2)} kg + unsprung masses.'),
@@ -749,7 +751,7 @@ def lods_ini(car):
     return ini_text([
         ('COCKPIT_HR', [('DISTANCE_SWITCH', '6')]),
         ('LOD_0', [
-            (';', 'Borrowed 3D model, copied and renamed by tools/install_car.py.'),
+            (';', 'The team model (tools/build_model.py) or a borrowed one, copied and renamed by tools/install_car.py.'),
             ('FILE', f'{car["id"]}.kn5'), ('IN', '0'), ('OUT', '2000'),
         ]),
     ])
@@ -759,7 +761,8 @@ def driver3d_ini(P):
     return ini_text([
         ('MODEL', [('NAME', 'driver'), ('POSITION', vec(0, 0, 0))]),
         ('STEER_ANIMATION', [
-            (';', 'Uses animations/steer.ksanim and driver_base_pos.knh of the borrowed 3D model.'),
+            (';', 'Uses animations/steer.ksanim and driver_base_pos.knh of a borrowed car.'),
+            (';', 'tools/install_car.py removes this file when there is no driver (the team model has none).'),
             ('NAME', 'steer.ksanim'), ('LOCK', fmt(P['steerLockDeg'])),
         ]),
         ('SHIFT_ANIMATION', [
@@ -837,7 +840,7 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
         f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>'
         f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
         f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
-        '3D モデルはほかの車から借りる (tools/install_car.py)。'
+        '3D モデルはチームのモデル (tools/build_model.py で物理のデータに合わせたもの) か、ほかの車から借りたもの。'
     )
     return json.dumps({
         'name': car['screen'],
@@ -908,7 +911,7 @@ def build_car(P, car, out_root, consumption=None):
         'cameras.ini': cameras_ini(),
         'dash_cam.ini': simple_ini([('DASH_CAM', [('POS', vec(0, 0.25, 0.20)), ('EXP', '30')])]),
         'escmode.ini': simple_ini([('SETTINGS', [('POSITION', vec(0, 1.0, 2.5)), ('FOV', '45')])]),
-        'ambient_shadows.ini': simple_ini([('SETTINGS', [('WIDTH', '0.7'), ('LENGTH', '2')])]),
+        'ambient_shadows.ini': simple_ini([('SETTINGS', [('WIDTH', '0.7'), ('LENGTH', '2.7')])]),
         'lods.ini': lods_ini(car),
         'driver3d.ini': driver3d_ini(P),
         'colliders.ini': colliders_ini(P, geo),

@@ -3,6 +3,7 @@
 #   - ini・lut の形、値、AC と同じ式で鈴鹿を走らせて鈴鹿シミュと比べる (tools/check_car.py)
 #   - AC に入れるスクリプトを、作りものの AC のフォルダで動かす (tools/test_install.py)
 #     Python 版 (install_car.py) と PowerShell 版 (install_car.ps1、Windows 用) の両方
+#   - チームの 3D モデルを物理のデータに合わせる道具を、作りものの kn5 で動かす (tools/test_model.py)
 #   - Windows でも同じことを確かめ、install_windows.bat から動くかも見る
 name: check
 
@@ -36,6 +37,9 @@ jobs:
       - name: AC に入れるスクリプト (PowerShell 版を PowerShell 7 で)
         run: python3 tools/test_install.py --installer pwsh
 
+      - name: 3D モデルを物理のデータに合わせる道具 (作りものの kn5 で)
+        run: python3 tools/test_model.py
+
       - name: 結果を Summary に出す
         if: always()
         run: |
@@ -64,6 +68,9 @@ jobs:
 
       - name: AC に入れるスクリプト (PowerShell 版を PowerShell 7 で)
         run: python tools/test_install.py --installer pwsh
+
+      - name: 3D モデルを物理のデータに合わせる道具 (作りものの kn5 で)
+        run: python tools/test_model.py
 
       - name: install_windows.bat から動く (作りものの AC のフォルダで)
         shell: cmd
