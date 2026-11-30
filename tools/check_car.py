@@ -317,7 +317,8 @@ def check_driving(car, acc, rep, P, quick):
     # 1 周 (全開と控えめ)
     cruises = [(120, '全開 (10A)'), (61.3, '控えめ (平らな所 61.3km/h)')]
     if not quick:
-        cruises.append((50, 'ゆっくり (平らな所 50km/h)'))
+        # 50km/h だとダンロップの上り (6.8%) で止まる (鈴鹿シミュ)。AC はアイドルのしくみではうように登るので比べない
+        cruises.append((55, 'ゆっくり (平らな所 55km/h)'))
     for cruise, name in cruises:
         r = m.ac_simulate(acc, temp_c=20, cruise_kmh=cruise, dt=dt, current_model=sp)
         s = m.simulate(dict(sp, cruiseKmh=cruise, attacks=1))
@@ -391,7 +392,7 @@ def main():
     rep.text()
     tip = P['frontTrackM'] / 2 * P['frontWeight'] / P['cgHeightM']
     rep.text(f'- 内側の前輪が浮き始める横の加速度 (止まった状態の計算): {tip:.2f}g '
-             f'(= トレッドの半分 {P["frontTrackM"] / 2:.2f}m x 前輪の重さの割合 {P["frontWeight"]} / 重心の高さ {P["cgHeightM"]}m)。'
+             f'(= トレッドの半分 {P["frontTrackM"] / 2:g}m x 前輪の重さの割合 {P["frontWeight"]:.3f} / 重心の高さ {P["cgHeightM"]}m)。'
              f'タイヤのグリップ ({P["tyreMuY"]}g) より小さいので、滑るより先に転ぶ')
     rep.text(f'- 最小回転半径: {P["minTurnRadiusM"]}m (前輪の切れ角 約 {b.wheel_angle_deg(P):.1f}°)')
     for kmh in (30, 40, 50, 60):
@@ -416,7 +417,7 @@ def main():
     for name, radius, kmh, need in tight:
         rep.text(f'| {name} | {radius:g}m | {kmh:.0f}km/h | {need:.0f}m 以上 |')
     rep.text()
-    rep.text(f'ほかのカーブは図の半径で転ばない。重さの配分 (前 {P["frontWeight"] * 10:g} : 後 {(1 - P["frontWeight"]) * 10:g})・'
+    rep.text(f'ほかのカーブは図の半径で転ばない。重さの配分 (前 {P["frontWeight"] * 10:.2f} : 後 {(1 - P["frontWeight"]) * 10:.2f})・'
              f'重心の高さ ({P["cgHeightM"]}m)・トレッド ({P["frontTrackM"]}m) が変わると、要る半径も変わる。')
     rep.text()
     rep.text('## 鈴鹿シミュとの比べ (気温 20C)')
