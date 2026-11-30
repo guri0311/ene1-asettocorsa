@@ -37,7 +37,7 @@ PARAM_TABLE = [
     ('massKg', 85.5, 'kg', 'チーム', '総重量 (ドライバー込み。2026-11 に 3 輪の荷重を測った: 左 31・右 31・後 23.5kg)'),
     ('crr', 0.003, '', '見積もり', '転がり抵抗係数 (上位チーム並み)'),
     ('cdA', 0.075 * 0.215, 'm2', 'チーム', '空気抵抗係数 x 前面投影面積 (2026-11 にチームから: Cd 0.075 x A 0.215m2 = 0.016125)'),
-    ('tireDiameterM', 0.50, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 20x1.75、ETRTO 47-406)'),
+    ('tireDiameterM', 0.348, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 14 インチ。14x1.75 = ETRTO 47-254 として 254 + 2 x 47 = 348mm。太さは見積もり)'),
     ('tyrePressureBar', 4.9, 'bar', 'チーム', 'タイヤの空気圧'),
     ('driveTeeth', 25, '', 'チーム', 'ドライブスプロケットの歯数'),
     ('drivenTeeth', 60, '', 'チーム', 'ドリブンスプロケットの歯数'),
@@ -45,11 +45,11 @@ PARAM_TABLE = [
     ('ctrlEff', 0.97, '', '見積もり', 'コントローラーの効率'),
     ('motorMaxA', 30.0, 'A', '見積もり', 'コントローラーがモーターに流す電流の上限 (発進の力を決める)'),
     ('maxDuty', 0.98, '', '見積もり', 'コントローラーが出せる電圧の割合'),
-    ('fieldMin', 0.635, '', 'チーム',
-     '可変界磁のいちばん弱めた段 (5 段目) の界磁。5 段目は無負荷で約 110km/h (チームの見立て。24V・60T で界磁そのままは '
-     '69.9km/h なので 69.9 / 110)。回転数は約 1.57 倍まで'),
+    ('fieldMin', 0.442, '', 'チーム',
+     '可変界磁のいちばん弱めた段 (5 段目) の界磁。5 段目は無負荷で約 110km/h (チームの見立て。24V・60T・14 インチで界磁そのままは '
+     '48.7km/h なので 48.7 / 110)。回転数は約 2.26 倍まで'),
     ('fieldSteps', 5, '段', 'チーム', '可変界磁の段の数。ドライバーが切り替える。AC ではギア 1〜5 速 (間の段は等しく分けた見積もり)'),
-    ('fieldLoss', 2.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合'),
+    ('fieldLoss', 0.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合 (2026-11-30 に 2.0 から 0 にした。根拠がなく、AC のギアにも入れられないため)'),
     ('series', 20, '本', 'チーム', '電池の直列の数'),
     ('parallel', 2, '本', 'チーム', '電池の並列の数'),
     ('cellMah', 1900.0, 'mAh', '見積もり', '電池 1 本の容量 (エネループ スタンダードの最小容量)'),
@@ -57,8 +57,8 @@ PARAM_TABLE = [
     ('maxCurrentA', 10.0, 'A', 'チーム', '電池から取る電流の上限 (ブレーカー 10A)'),
     ('airDensity', 1.2, 'kg/m3', '見積もり', '空気の密度。AC を 20C で走らせたときに、この密度と同じ空気抵抗になるように Cd を合わせる'),
     # ---- AC のためだけの値 ----
-    ('acBatteryUsed', 0.34, '', '見積もり',
-     'AC のモーターの力を決める電池の状態 (使った割合)。0.34 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (6:32) と同じになる'),
+    ('acBatteryUsed', 0.32, '', '見積もり',
+     'AC のモーターの力を決める電池の状態 (使った割合)。0.32 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (6:22) と同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
     ('frontalAreaM2', 0.215, 'm2', 'チーム', '前面投影面積 (2026-11 にチームから)。CdA は変えずに Cd を決めるのに使う'),
     ('wheelbaseM', 1.61, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上。2026-11 に測った)'),
@@ -67,8 +67,8 @@ PARAM_TABLE = [
     ('frontWeight', 62.0 / 85.5, '', 'チーム', '前輪 2 本にかかる重さの割合 (測った荷重 左 31 + 右 31 = 62kg / 合計 85.5kg、前 7.25 : 後 2.75)'),
     ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
     ('rearHubKg', 3.0, 'kg', '見積もり', '後輪 1 本ぶんのばね下の重さ (スプロケット込み)'),
-    ('frontWheelInertia', 0.040, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (20 インチのホイールとタイヤ)'),
-    ('rearWheelInertia', 0.050, 'kg*m2', '見積もり', '後輪 1 本の回転の慣性モーメント (スプロケット込み)'),
+    ('frontWheelInertia', 0.020, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (14 インチのホイールとタイヤ。20 インチの 0.04 を半径の 2 乗で小さくした)'),
+    ('rearWheelInertia', 0.025, 'kg*m2', '見積もり', '後輪 1 本の回転の慣性モーメント (スプロケット込み)'),
     ('motorInertia', 0.003, 'kg*m2', '見積もり', 'モーターの回転子の慣性モーメント (AC で安定するように少し大きめ)'),
     ('tyreRate', 70000.0, 'N/m', '見積もり', 'タイヤ 1 本の縦のばね (4.9bar の 47mm 幅のタイヤ)'),
     ('tyreMuY', 0.90, '', '見積もり', 'タイヤの横のグリップ (摩擦係数。2026-11 に 0.85 から少し上げた)'),
@@ -425,7 +425,7 @@ def drivetrain_ini(P, up_rpm):
     gears = [
         (';', 'The gears are the steps of the variable field of the motor, switched by the driver (team).'),
         (';', 'A field weakened to k turns like the full-field motor geared up by k: gear ratio = k.'),
-        (';', 'Gear 1 = full field (no-load 69.9 km/h at 24 V). Shift up = weaker field, higher speed.'),
+        (';', f'Gear 1 = full field (no-load {m.MOTOR.nl_rpm * 2 * math.pi / 60 / ratio * P["tireDiameterM"] / 2 * 3.6:.1f} km/h at 24 V). Shift up = weaker field, higher speed.'),
         ('COUNT', str(len(k))),
         (';', 'The real car has no reverse; this one is only to get unstuck in AC.'),
         ('GEAR_R', '-1'),
@@ -568,12 +568,12 @@ def suspensions_ini(P, geo):
 def tyre_section(P, geo, front):
     load = geo['load_f'] if front else geo['load_r']
     return [
-        ('NAME', 'IRC EC-R 20x1.75'),
+        ('NAME', 'IRC EC-R 14x1.75'),
         ('SHORT_NAME', 'ECR'),
         ('WIDTH', fmt(geo['width_f'] if front else geo['width_r'], 4)),
         ('RADIUS', fmt(P['tireDiameterM'] / 2, 4)),
-        (';', '406 mm bead seat; the Kunos guide adds one inch to the rim radius.'),
-        ('RIM_RADIUS', '0.2157'),
+        (';', '254 mm bead seat (14 inch); the Kunos guide adds one inch to the rim radius.'),
+        ('RIM_RADIUS', '0.1524'),
         ('ANGULAR_INERTIA', fmt(geo['inertia_f'] if front else geo['inertia_r'], 4)),
         ('DAMP', fmt(round(geo['tyre_damp_f'] if front else geo['tyre_damp_r']), 0)),
         ('RATE', fmt(geo['tyre_rate_f'] if front else geo['tyre_rate_r'], 0)),
@@ -644,7 +644,7 @@ def tyres_ini(P, geo):
         ('REAR', tyre_section(P, geo, False)),
         ('THERMAL_FRONT', thermal_section()),
         ('THERMAL_REAR', thermal_section()),
-    ], comment=f'Eco tyre IRC EC-R 20x1.75 (ETRTO 47-406), {fmt(P["tyrePressureBar"])} bar. Grip values are estimates.\n{note}')
+    ], comment=f'Eco tyre IRC EC-R 14x1.75 (ETRTO 47-254, width estimated), {fmt(P["tyrePressureBar"])} bar. Grip values are estimates.\n{note}')
 
 
 def body_cd(P):
@@ -869,7 +869,7 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
         f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
         f'モーター ミツバ M1048 (24V、自動進角・可変界磁)。可変界磁の {int(P["fieldSteps"])} 段をギア 1〜{int(P["fieldSteps"])} 速にした '
         f'(シフトアップで界磁を弱める。トルクの曲線は界磁そのまま)。スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
-        f'IRC EC-R 20x1.75、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
+        f'IRC EC-R 14 インチ、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
         f'ホイールベース {fmt(P["wheelbaseM"])}m、トレッド {fmt(P["frontTrackM"])}m、重心の高さ {fmt(P["cgHeightM"])}m、'
         f'前後の重さ {fmt(P["frontWeight"] * 10)}:{fmt((1 - P["frontWeight"]) * 10)}、最小回転半径 {fmt(P["minTurnRadiusM"])}m、'
         f'サスペンションなし、ブレーキは前 2 輪がディスク・後輪がワイヤー (自転車のもの)。'

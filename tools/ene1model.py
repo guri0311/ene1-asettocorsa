@@ -122,8 +122,8 @@ OCV = [(0, 1.36), (0.05, 1.30), (0.2, 1.27), (0.5, 1.24), (0.8, 1.20), (0.9, 1.1
 # 鈴鹿シミュの既定の値 (suzuka-sim.js の DEFAULTS のうち、ここで使うもの)
 SIM_DEFAULTS = {
     'massKg': 70.0, 'crr': 0.003, 'cdA': 0.05, 'airDensity': 1.2,
-    'tireDiameterM': 0.50, 'gearRatio': 60 / 25, 'chainEff': 0.97, 'ctrlEff': 0.97,
-    'motorMaxA': 30.0, 'maxDuty': 0.98, 'fieldMin': 0.635, 'fieldSteps': 5, 'fieldLoss': 2.0,
+    'tireDiameterM': 0.348, 'gearRatio': 60 / 25, 'chainEff': 0.97, 'ctrlEff': 0.97,
+    'motorMaxA': 30.0, 'maxDuty': 0.98, 'fieldMin': 0.442, 'fieldSteps': 5, 'fieldLoss': 0.0,
     'motorDragWhenCoasting': True,
     'series': 20, 'parallel': 2, 'cellMah': 1900.0, 'cellOhm': 0.020, 'cutoffCellV': 0.95,
     'maxCurrentA': 10.0,
@@ -171,7 +171,8 @@ def drive(f_want, v, used_ah, bat, p, cap_a):
         k = 1.0 if n == 1 else 1 - (1 - p['fieldMin']) * s / (n - 1)
         ke = MOTOR.ke * k
         rc = MOTOR.r_copper * (1 + p['fieldLoss'] * (1 - k))
-        i_f = MOTOR.i_fric / k
+        # 無負荷の損失 (おもに鉄損) は界磁が弱いほど小さい: 引きずりのトルクも k 倍 (摩擦の電流は変わらない。見積もり)
+        i_f = MOTOR.i_fric
         e = ke * w
         d = p['maxDuty']
         r = MOTOR.r_droop
