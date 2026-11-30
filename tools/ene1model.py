@@ -8,7 +8,7 @@
   - Assetto Corsa の ini / lut の読み取り
 
 コース・モーター・電池・走行計算は、guri0311/ene1 リポジトリの
-tools/suzuka_sim/suzuka-sim.js（2026-11-24 の main）を Python に書き直したもの。
+tools/suzuka_sim/suzuka-sim.js（2026-11-30 のブランチ claude/ene1-manual-field。可変界磁 5 段・電圧の計算を式で解く）を Python に書き直したもの。
 値やしくみを変えるときは、まず向こうを直し、こちらを合わせる（向こうが元）。
 
 Assetto Corsa の式（エンジンのトルク・転がり抵抗・空気抵抗・空気の密度・燃料の減り方など）は、
