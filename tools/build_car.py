@@ -37,7 +37,7 @@ PARAM_TABLE = [
     ('massKg', 85.5, 'kg', 'チーム', '総重量 (ドライバー込み。2026-11 に 3 輪の荷重を測った: 左 31・右 31・後 23.5kg)'),
     ('crr', 0.003, '', '見積もり', '転がり抵抗係数 (上位チーム並み)'),
     ('cdA', 0.075 * 0.215, 'm2', 'チーム', '空気抵抗係数 x 前面投影面積 (2026-11 にチームから: Cd 0.075 x A 0.215m2 = 0.016125)'),
-    ('tireDiameterM', 0.50, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 20x1.75、ETRTO 47-406)'),
+    ('tireDiameterM', 0.348, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 14 インチ。14x1.75 = ETRTO 47-254 として 254 + 2 x 47 = 348mm。太さは見積もり)'),
     ('tyrePressureBar', 4.9, 'bar', 'チーム', 'タイヤの空気圧'),
     ('driveTeeth', 25, '', 'チーム', 'ドライブスプロケットの歯数'),
     ('drivenTeeth', 60, '', 'チーム', 'ドリブンスプロケットの歯数'),
@@ -45,8 +45,11 @@ PARAM_TABLE = [
     ('ctrlEff', 0.97, '', '見積もり', 'コントローラーの効率'),
     ('motorMaxA', 30.0, 'A', '見積もり', 'コントローラーがモーターに流す電流の上限 (発進の力を決める)'),
     ('maxDuty', 0.98, '', '見積もり', 'コントローラーが出せる電圧の割合'),
-    ('fieldMin', 0.75, '', '見積もり', '可変界磁で弱められる下限 (回転数は約 1.33 倍まで)'),
-    ('fieldLoss', 2.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合'),
+    ('fieldMin', 0.442, '', 'チーム',
+     '可変界磁のいちばん弱めた段 (5 段目) の界磁。5 段目は無負荷で約 110km/h (チームの見立て。24V・60T・14 インチで界磁そのままは '
+     '48.7km/h なので 48.7 / 110)。回転数は約 2.26 倍まで'),
+    ('fieldSteps', 5, '段', 'チーム', '可変界磁の段の数。ドライバーが切り替える。AC ではギア 1〜5 速 (間の段は等しく分けた見積もり)'),
+    ('fieldLoss', 0.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合 (2026-11-30 に 2.0 から 0 にした。根拠がなく、AC のギアにも入れられないため)'),
     ('series', 20, '本', 'チーム', '電池の直列の数'),
     ('parallel', 2, '本', 'チーム', '電池の並列の数'),
     ('cellMah', 1900.0, 'mAh', '見積もり', '電池 1 本の容量 (エネループ スタンダードの最小容量)'),
@@ -54,8 +57,8 @@ PARAM_TABLE = [
     ('maxCurrentA', 10.0, 'A', 'チーム', '電池から取る電流の上限 (ブレーカー 10A)'),
     ('airDensity', 1.2, 'kg/m3', '見積もり', '空気の密度。AC を 20C で走らせたときに、この密度と同じ空気抵抗になるように Cd を合わせる'),
     # ---- AC のためだけの値 ----
-    ('acBatteryUsed', 0.34, '', '見積もり',
-     'AC のモーターの力を決める電池の状態 (使った割合)。0.34 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (6:32) と同じになる'),
+    ('acBatteryUsed', 0.32, '', '見積もり',
+     'AC のモーターの力を決める電池の状態 (使った割合)。0.32 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (6:22) と同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
     ('frontalAreaM2', 0.215, 'm2', 'チーム', '前面投影面積 (2026-11 にチームから)。CdA は変えずに Cd を決めるのに使う'),
     ('wheelbaseM', 1.61, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上。2026-11 に測った)'),
@@ -64,8 +67,8 @@ PARAM_TABLE = [
     ('frontWeight', 62.0 / 85.5, '', 'チーム', '前輪 2 本にかかる重さの割合 (測った荷重 左 31 + 右 31 = 62kg / 合計 85.5kg、前 7.25 : 後 2.75)'),
     ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
     ('rearHubKg', 3.0, 'kg', '見積もり', '後輪 1 本ぶんのばね下の重さ (スプロケット込み)'),
-    ('frontWheelInertia', 0.040, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (20 インチのホイールとタイヤ)'),
-    ('rearWheelInertia', 0.050, 'kg*m2', '見積もり', '後輪 1 本の回転の慣性モーメント (スプロケット込み)'),
+    ('frontWheelInertia', 0.020, 'kg*m2', '見積もり', '前輪 1 本の回転の慣性モーメント (14 インチのホイールとタイヤ。20 インチの 0.04 を半径の 2 乗で小さくした)'),
+    ('rearWheelInertia', 0.025, 'kg*m2', '見積もり', '後輪 1 本の回転の慣性モーメント (スプロケット込み)'),
     ('motorInertia', 0.003, 'kg*m2', '見積もり', 'モーターの回転子の慣性モーメント (AC で安定するように少し大きめ)'),
     ('tyreRate', 70000.0, 'N/m', '見積もり', 'タイヤ 1 本の縦のばね (4.9bar の 47mm 幅のタイヤ)'),
     ('tyreMuY', 0.90, '', '見積もり', 'タイヤの横のグリップ (摩擦係数。2026-11 に 0.85 から少し上げた)'),
@@ -161,35 +164,58 @@ def sim_params(P):
         'massKg': P['massKg'], 'crr': P['crr'], 'cdA': P['cdA'], 'airDensity': P['airDensity'],
         'tireDiameterM': P['tireDiameterM'], 'gearRatio': P['drivenTeeth'] / P['driveTeeth'],
         'chainEff': P['chainEff'], 'ctrlEff': P['ctrlEff'], 'motorMaxA': P['motorMaxA'], 'maxDuty': P['maxDuty'],
-        'fieldMin': P['fieldMin'], 'fieldLoss': P['fieldLoss'], 'series': int(P['series']),
+        'fieldMin': P['fieldMin'], 'fieldSteps': int(P['fieldSteps']), 'fieldLoss': P['fieldLoss'], 'series': int(P['series']),
         'parallel': int(P['parallel']), 'cellMah': P['cellMah'], 'cellOhm': P['cellOhm'],
         'maxCurrentA': P['maxCurrentA'],
     }
 
 
-def motor_torque_curve(P):
-    """全開のときのモーター軸のトルク x チェーンの効率 [N*m] を、モーターの回転数 [rpm] ごとに。
+def field_ratios(P):
+    """可変界磁の段ごとの界磁 k (1 段目 = 特性図のまま)。AC ではこれをギア比にする:
+    界磁を k に弱めたモーターは、界磁そのままのモーターを k 倍の回転数で回し、トルクを k 倍して出すのとほぼ同じ
+    (逆起電力 = k x Ke x 回転数、トルク = k x Ke x 電流)。違いは、弱めたときに増える銅損 (fieldLoss) が入らないこと"""
+    n = int(P['fieldSteps'])
+    return [1.0 if n == 1 else 1 - (1 - P['fieldMin']) * s / (n - 1) for s in range(n)]
+
+
+def motor_torque_curve(P, boost_a=None):
+    """界磁そのまま (1 段目) で全開のときのモーター軸のトルク x チェーンの効率 [N*m] を、モーターの回転数 [rpm] ごとに。
     鈴鹿シミュの drive() で、電池を acBatteryUsed だけ使った状態の電圧で計算する。
-    AC の power.lut はこの値 (駆動系の損失を引いたトルク。AC の駆動系には効率の項がない)"""
+    AC の power.lut はこの値 (駆動系の損失を引いたトルク。AC の駆動系には効率の項がない)。界磁を弱めるのは AC のギア
+    (field_ratios) で、power.lut の回転数は「界磁そのままに直した回転数」になる"""
     sp = dict(m.SIM_DEFAULTS)
     sp.update(sim_params(P))
     sp['freezeBatteryAt'] = P['acBatteryUsed']
+    sp['fieldSteps'] = 1
     bat = m.Battery(sp)
     rw = sp['tireDiameterM'] / 2
     ratio = sp['gearRatio']
+    cap = sp['maxCurrentA'] if boost_a is None else boost_a
 
     def torque(rpm):
         w = rpm * 2 * math.pi / 60
         v = w / ratio * rw
-        f = m.drive(1e9, v, 0.0, bat, sp, sp['maxCurrentA'])['force']
+        f = m.drive(1e9, v, 0.0, bat, sp, cap)['force']
         return f * rw / ratio
 
-    grid = list(range(0, 2050, 10)) + list(range(2050, 2300, 2)) + list(range(2300, 2601, 50))
+    grid = list(range(0, 1600, 10)) + list(range(1600, 2000, 2)) + list(range(2000, 2601, 50))
     pts = [(float(r), torque(r)) for r in grid]
     # 0 になってから先は端の点だけ残す
     last_nonzero = max(i for i, (_, t) in enumerate(pts) if t > 1e-6)
     pts = pts[:last_nonzero + 2] + [pts[-1]]
     return simplify(pts, 0.004)
+
+
+def shift_rpm(P, curve):
+    """自動変速 (AC のアシストと AI) のシフトアップの回転数 (界磁そのままに直した回転数)。
+    いまのギアのタイヤの力が、次のギアより小さくなる回転数。どの段でもほぼ同じなので 1 速と 2 速で決める"""
+    k = field_ratios(P)
+    if len(k) < 2:
+        return 2500.0
+    r = 300.0
+    while r < 2600 and m.interp(curve, r) >= k[1] * m.interp(curve, r * k[1]) - 1e-9:
+        r += 1
+    return r
 
 
 def simplify(pts, tol):
@@ -384,25 +410,36 @@ def engine_ini(P, coast_torque):
             ('RPM_DAMAGE_K', '0'),
         ]),
     ], comment=(
-        'Electric motor Mitsuba M1048 (24 V) with automatic advance and field weakening, modelled as an engine.\n'
-        'power.lut = full-throttle motor torque x chain efficiency at the battery state used by the AC model\n'
-        '(see acBatteryUsed in tools/build_car.py). Battery current limit 10 A (breaker).'))
+        'Electric motor Mitsuba M1048 (24 V) with automatic advance and a variable field, modelled as an engine.\n'
+        'power.lut = full-throttle motor torque x chain efficiency with the full field, at the battery state used by\n'
+        'the AC model (see acBatteryUsed in tools/build_car.py). Battery current limit 10 A (breaker).\n'
+        'The field steps are the gears (drivetrain.ini): rpm here is the rpm of the full-field motor.'))
 
 
-def drivetrain_ini(P):
+def drivetrain_ini(P, up_rpm):
     ratio = P['drivenTeeth'] / P['driveTeeth']
+    k = field_ratios(P)
+    # 自動変速: シフトアップは up_rpm。シフトダウンは、シフトアップした直後の回転数より少し下 (行ったり来たりしない)
+    step = min(k[i + 1] / k[i] for i in range(len(k) - 1)) if len(k) > 1 else 1.0
+    down_rpm = round(up_rpm * step * 0.95, -1)
+    gears = [
+        (';', 'The gears are the steps of the variable field of the motor, switched by the driver (team).'),
+        (';', 'A field weakened to k turns like the full-field motor geared up by k: gear ratio = k.'),
+        (';', f'Gear 1 = full field (no-load {m.MOTOR.nl_rpm * 2 * math.pi / 60 / ratio * P["tireDiameterM"] / 2 * 3.6:.1f} km/h at 24 V). Shift up = weaker field, higher speed.'),
+        ('COUNT', str(len(k))),
+        (';', 'The real car has no reverse; this one is only to get unstuck in AC.'),
+        ('GEAR_R', '-1'),
+    ]
+    for n, kk in enumerate(k, 1):
+        gears.append((f'GEAR_{n}', fmt(kk, 4)))
+    gears += [
+        (';', f'Sprockets {P["driveTeeth"]}T -> {P["drivenTeeth"]}T. Other ratios in final.rto.'),
+        ('FINAL', fmt(ratio, 4)),
+    ]
     return ini_text([
         ('HEADER', [('VERSION', '3')]),
         ('TRACTION', [('TYPE', 'RWD')]),
-        ('GEARS', [
-            (';', 'Single fixed ratio: chain from the motor to the rear wheel.'),
-            ('COUNT', '1'),
-            (';', 'The real car has no reverse; this one is only to get unstuck in AC.'),
-            ('GEAR_R', '-1'),
-            ('GEAR_1', '1'),
-            (';', f'Sprockets {P["driveTeeth"]}T -> {P["drivenTeeth"]}T. Other ratios in final.rto.'),
-            ('FINAL', fmt(ratio, 4)),
-        ]),
+        ('GEARS', gears),
         ('DIFFERENTIAL', [
             (';', 'Locked: the two AC rear wheels act as the one real rear wheel.'),
             ('POWER', '1'),
@@ -410,8 +447,9 @@ def drivetrain_ini(P):
             ('PRELOAD', '0'),
         ]),
         ('GEARBOX', [
-            ('CHANGE_UP_TIME', '100'),
-            ('CHANGE_DN_TIME', '100'),
+            (';', 'Switching the field is electric: shift as fast as AC allows, with no throttle cut.'),
+            ('CHANGE_UP_TIME', '10'),
+            ('CHANGE_DN_TIME', '10'),
             ('AUTO_CUTOFF_TIME', '0'),
             ('SUPPORTS_SHIFTER', '0'),
             ('VALID_SHIFT_RPM_WINDOW', '3000'),
@@ -439,11 +477,11 @@ def drivetrain_ini(P):
             ('LEVEL', '0'),
         ]),
         ('AUTO_SHIFTER', [
-            (';', 'Only one forward gear: the automatic gearbox only has to engage it.'),
-            ('UP', '2500'),
-            ('DOWN', '50'),
+            (';', 'Automatic gearbox (assist): weaken the field when the full field runs out of voltage.'),
+            ('UP', fmt(up_rpm, 0)),
+            ('DOWN', fmt(down_rpm, 0)),
             ('SLIP_THRESHOLD', '1.1'),
-            ('GAS_CUTOFF_TIME', '0.1'),
+            ('GAS_CUTOFF_TIME', '0'),
         ]),
         ('DAMAGE', [('RPM_WINDOW_K', '100')]),
     ])
@@ -530,12 +568,12 @@ def suspensions_ini(P, geo):
 def tyre_section(P, geo, front):
     load = geo['load_f'] if front else geo['load_r']
     return [
-        ('NAME', 'IRC EC-R 20x1.75'),
+        ('NAME', 'IRC EC-R 14x1.75'),
         ('SHORT_NAME', 'ECR'),
         ('WIDTH', fmt(geo['width_f'] if front else geo['width_r'], 4)),
         ('RADIUS', fmt(P['tireDiameterM'] / 2, 4)),
-        (';', '406 mm bead seat; the Kunos guide adds one inch to the rim radius.'),
-        ('RIM_RADIUS', '0.2157'),
+        (';', '254 mm bead seat (14 inch); the Kunos guide adds one inch to the rim radius.'),
+        ('RIM_RADIUS', '0.1524'),
         ('ANGULAR_INERTIA', fmt(geo['inertia_f'] if front else geo['inertia_r'], 4)),
         ('DAMP', fmt(round(geo['tyre_damp_f'] if front else geo['tyre_damp_r']), 0)),
         ('RATE', fmt(geo['tyre_rate_f'] if front else geo['tyre_rate_r'], 0)),
@@ -606,7 +644,7 @@ def tyres_ini(P, geo):
         ('REAR', tyre_section(P, geo, False)),
         ('THERMAL_FRONT', thermal_section()),
         ('THERMAL_REAR', thermal_section()),
-    ], comment=f'Eco tyre IRC EC-R 20x1.75 (ETRTO 47-406), {fmt(P["tyrePressureBar"])} bar. Grip values are estimates.\n{note}')
+    ], comment=f'Eco tyre IRC EC-R 14x1.75 (ETRTO 47-254, width estimated), {fmt(P["tyrePressureBar"])} bar. Grip values are estimates.\n{note}')
 
 
 def body_cd(P):
@@ -697,8 +735,8 @@ def setup_ini(P):
         pressure('PRESSURE_LR', 'Pressure LR', '0', '4'),
         pressure('PRESSURE_RR', 'Pressure RR', '1', '4'),
         ('FINAL_GEAR_RATIO', [
-            (';', 'Driven sprocket. 66T and 72T are about as fast as 60T; 78T is 8-10 s slower but can'),
-            (';', 'restart on the Dunlop climb with a 30 A controller (Suzuka simulation).'),
+            (';', 'Driven sprocket. With the 5 field steps 66T-78T are 2-4 s per lap faster than 60T, and'),
+            (';', '78T can restart on the Dunlop climb with a 30 A controller (Suzuka simulation).'),
             ('RATIOS', 'final.rto'), ('NAME', 'Final Gear Ratio'), ('POS_X', '0.5'), ('POS_Y', '0'),
             ('HELP', 'HELP_REAR_GEAR'),
         ]),
@@ -784,10 +822,10 @@ def colliders_ini(P, geo):
     ])
 
 
-def ai_ini():
+def ai_ini(up_rpm, down_rpm):
     return ini_text([
         ('HEADER', [('VERSION', '3')]),
-        ('GEARS', [('UP', '2400'), ('DOWN', '100'), ('SLIP_THRESHOLD', '1.1'), ('GAS_CUTOFF_TIME', '0.1')]),
+        ('GEARS', [('UP', fmt(up_rpm, 0)), ('DOWN', fmt(down_rpm, 0)), ('SLIP_THRESHOLD', '1.1'), ('GAS_CUTOFF_TIME', '0')]),
         ('PEDALS', [('GASGAIN', '2'), ('BRAKE_HINT', '1'), ('TRAIL_HINT', '1')]),
         ('STEER', [('STEER_GAIN', '2')]),
         ('LOOKAHEAD', [('BASE', '15'), ('SPEED_GAIN', '0.12'), ('GAS_BRAKE_LOOKAHEAD', '0')]),
@@ -829,8 +867,9 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
         power_curve.append([str(rpm), f'{rpm * t * 2 * math.pi / 60 / 745.7:.3f}'])
     desc = (
         f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
-        f'モーター ミツバ M1048 (24V、自動進角・可変界磁)、スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
-        f'IRC EC-R 20x1.75、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
+        f'モーター ミツバ M1048 (24V、自動進角・可変界磁)。可変界磁の {int(P["fieldSteps"])} 段をギア 1〜{int(P["fieldSteps"])} 速にした '
+        f'(シフトアップで界磁を弱める。トルクの曲線は界磁そのまま)。スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
+        f'IRC EC-R 14 インチ、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
         f'ホイールベース {fmt(P["wheelbaseM"])}m、トレッド {fmt(P["frontTrackM"])}m、重心の高さ {fmt(P["cgHeightM"])}m、'
         f'前後の重さ {fmt(P["frontWeight"] * 10)}:{fmt((1 - P["frontWeight"]) * 10)}、最小回転半径 {fmt(P["minTurnRadiusM"])}m、'
         f'サスペンションなし、ブレーキは前 2 輪がディスク・後輪がワイヤー (自転車のもの)。'
@@ -884,6 +923,9 @@ def build_car(P, car, out_root, consumption=None):
                       '(two AC wheels 2 cm apart act as one).')
     geo = geometry(P)
     curve = motor_torque_curve(P)
+    up_rpm = shift_rpm(P, curve)
+    k = field_ratios(P)
+    down_rpm = round(up_rpm * (min(k[i + 1] / k[i] for i in range(len(k) - 1)) if len(k) > 1 else 1) * 0.95, -1)
     coast = m.MOTOR.ke * m.MOTOR.i_fric / P['chainEff']
     car_dir = os.path.join(out_root, car['id'])
     data = os.path.join(car_dir, 'data')
@@ -893,7 +935,7 @@ def build_car(P, car, out_root, consumption=None):
         'power.lut': lut_text(curve),
         'coast.lut': lut_text([(0, 0), (20, 0), (1780, -coast), (2600, -coast * (2600 - 20) / (1780 - 20))]),
         'throttle.lut': lut_text([(x, x) for x in range(0, 101, 10)], nd=1),
-        'drivetrain.ini': drivetrain_ini(P),
+        'drivetrain.ini': drivetrain_ini(P, up_rpm),
         'final.rto': final_rto(P),
         'suspensions.ini': suspensions_ini(P, geo),
         'tyres.ini': tyres_ini(P, geo),
@@ -912,7 +954,7 @@ def build_car(P, car, out_root, consumption=None):
         'lods.ini': lods_ini(car),
         'driver3d.ini': driver3d_ini(P),
         'colliders.ini': colliders_ini(P, geo),
-        'ai.ini': ai_ini(),
+        'ai.ini': ai_ini(up_rpm, down_rpm),
         'sounds.ini': sounds_ini(),
         # 3D モデルの部品 (ライト・ミラー・計器) の名前は借りる車ごとに違うので、空にしておく
         'lights.ini': '',
