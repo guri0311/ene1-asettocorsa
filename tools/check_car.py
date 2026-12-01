@@ -266,8 +266,11 @@ def check_values(car, rep, P):
     rep.ok(P['frontalAreaM2'] <= P['bodyWidthM'] * P['bodyHeightM'],
            '前面投影面積が 全幅 x 全高 より小さい', f'{P["frontalAreaM2"]} / {P["bodyWidthM"] * P["bodyHeightM"]:.4f} m2')
     eyes_y = float(ini['car']['GRAPHICS']['DRIVEREYES'].split(',')[1])
-    rep.ok(0.2 < b.EYE_HEIGHT < P['bodyHeightM'], 'ドライバーの目の高さが全高より低い (見積もり)',
-           f'{b.EYE_HEIGHT} m (重心から {eyes_y:+.3f} m) / 全高 {P["bodyHeightM"]} m')
+    rep.ok(0.2 < P['eyeHeightM'] < P['bodyHeightM'], 'ドライバーの目の高さが全高より低い',
+           f'{P["eyeHeightM"]} m (重心から {eyes_y:+.3f} m) / 全高 {P["bodyHeightM"]} m')
+    rep.ok(P['noseToFrontAxleM'] + P['wheelbaseM'] < P['bodyLengthM'] and 0 < P['eyeFromNoseM'] < P['bodyLengthM'],
+           '後輪とドライバーの目が車体の中にある',
+           f'先端から 後輪 {P["noseToFrontAxleM"] + P["wheelbaseM"]:.2f} m・目 {P["eyeFromNoseM"]} m / 全長 {P["bodyLengthM"]} m')
     inboard = float(susp['FRONT']['WBCAR_TOP_FRONT'].split(',')[0])
     rep.ok(inboard < float(susp['FRONT']['TRACK']) / 2, '前のサスペンションの車体側の点が、車の真ん中を越えない')
 
