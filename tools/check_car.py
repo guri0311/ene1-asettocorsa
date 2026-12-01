@@ -294,11 +294,16 @@ def check_values(car, rep, P):
     rep.ok(acc.cl == 0, '揚力がない')
 
     # モーター
-    # 可変界磁の段 = ギア (1 速は 0 段で弱めない。シフトアップで界磁を弱める)
+    # 可変界磁の段 = ギア (1 速は 0 段で弱めない。シフトアップで界磁を弱める)。そのあとのギアは 48V に切り替えたときの段
     k = b.field_ratios(P)
     n = int(P['fieldSteps'])
-    rep.ok(len(acc.gears) == n and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
-           f'ギア {n} 段 = 可変界磁の 0〜{n - 1} 段 (1 速は 0 段 = 1)', ', '.join(f'{x:g}' for x in acc.gears))
+    rep.ok(len(acc.gears) >= n and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
+           f'ギア 1〜{n} 速 = 24V の可変界磁の 0〜{n - 1} 段 (1 速は 0 段 = 1)', ', '.join(f'{x:g}' for x in acc.gears[:n]))
+    k48 = b.gears_48v(P, acc.power)
+    rep.ok(len(acc.gears) == n + len(k48) and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears[n:], k48))
+           and all(acc.gears[i + 1] < acc.gears[i] for i in range(len(acc.gears) - 1)),
+           f'ギア {n + 1} 速から = 48V に切り替えたときの段 {P["gears48Steps"]} (ギア比は順に小さくなる)',
+           ', '.join(f'{x:g}' for x in acc.gears[n:]) or 'なし (24V だけ)')
     # チームの実験 (2026-12-01、24V、20T→60T、後輪を浮かせて空転、アクセル 100%) の無負荷の速さを、AC のギアで出し直す
     if P['fieldRatios'] == m.FIELD['v24']:
         k0 = m.field_list(b.sim_params(P))[0]
@@ -347,10 +352,10 @@ def check_driving(car, acc, rep, P, quick):
     # 界磁をいちばん弱める最高速のあたりで AC が 1km/h ほど速く出るので、1.5km/h まで合っていればよいとする
     rep.ok(close(v_ac, v_sim, abs_=1.5), '平らな所の全開の速さが鈴鹿シミュと合う (1.5km/h 以内)', f'AC {v_ac:.2f} / シミュ {v_sim:.2f} km/h')
 
-    # 1 周 (全開と、平らな所の速さを抑えた走り。全開の平らな所は約 57km/h)
-    cruises = [(120, '全開 (10A)'), (50, '控えめ (平らな所 50km/h)')]
+    # 1 周 (全開と、平らな所の速さを抑えた走り)。48V のギアがあれば、鈴鹿シミュは「24V で足りないときだけ 48V」
+    cruises = [(120, '全開 (10A)'), (70, '控えめ (平らな所 70km/h)')]
     if not quick:
-        cruises.append((45, 'ゆっくり (平らな所 45km/h)'))
+        cruises.append((60, 'ゆっくり (平らな所 60km/h)'))
     for cruise, name in cruises:
         r = m.ac_simulate(acc, temp_c=20, cruise_kmh=cruise, dt=dt, current_model=sp)
         s = m.simulate(dict(sp, cruiseKmh=cruise, attacks=1))
@@ -363,6 +368,19 @@ def check_driving(car, acc, rep, P, quick):
             rep.ok(close(lap['fuelL'] * P['batteryGaugeMahPerL'], sl['mAh'], rel=0.01),
                    '全開の 1 周で、燃料計の減りが鈴鹿シミュの電池の使用量と合う',
                    f'{lap["fuelL"] * P["batteryGaugeMahPerL"]:.0f} / {sl["mAh"]:.0f} mAh')
+
+    # 24V だけ (ギア 1〜7 速。48V に切り替えない)
+    n24 = int(P['fieldSteps'])
+    if len(acc.gears) > n24:
+        sp24 = dict(sp, switch48=None)
+        v_ac = m.ac_top_speed_flat(acc, temp_c=20, max_gear=n24)
+        v_sim = m.sim_top_speed_flat(sp24)
+        rep.ok(close(v_ac, v_sim, abs_=1.5), '24V だけ: 平らな所の全開の速さが鈴鹿シミュと合う', f'AC {v_ac:.2f} / シミュ {v_sim:.2f} km/h')
+        r = m.ac_simulate(acc, temp_c=20, dt=dt, max_gear=n24, current_model=sp24)
+        s = m.simulate(dict(sp24, attacks=1))
+        rows.append((f'24V だけ (ギア 1〜{n24} 速)', r['laps'][0], s['attacks'][0], r['topKmh'], s['topKmh']))
+        rep.ok(close(r['laps'][0]['lapS'], s['attacks'][0]['lapS'], rel=0.01), '24V だけ: 1 周のタイムが鈴鹿シミュと合う',
+               f'AC {m.fmt_lap(r["laps"][0]["lapS"])} / シミュ {m.fmt_lap(s["attacks"][0]["lapS"])}')
 
     # ギア (ドリブンの歯数)
     gear_rows = []

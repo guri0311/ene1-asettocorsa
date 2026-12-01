@@ -8,7 +8,8 @@
   - Assetto Corsa の ini / lut の読み取り
 
 コース・モーター・電池・走行計算は、guri0311/ene1 リポジトリの
-tools/suzuka_sim/suzuka-sim.js（2026-12-01 のブランチ ccr-f11b86e6-2r19xw。可変界磁 7 段は実験の値・電圧の計算を式で解く）を Python に書き直したもの。
+tools/suzuka_sim/suzuka-sim.js（2026-12-01 のブランチ ccr-f11b86e6-2r19xw。可変界磁 7 段は実験の値・電圧の計算を式で解く・
+走りながら 24V と 48V を切り替える switch48）を Python に書き直したもの。
 値やしくみを変えるときは、まず向こうを直し、こちらを合わせる（向こうが元）。
 
 Assetto Corsa の式（エンジンのトルク・転がり抵抗・空気抵抗・空気の密度・燃料の減り方など）は、
@@ -156,6 +157,7 @@ SIM_DEFAULTS = {
     'series': 20, 'parallel': 2, 'fullCellV': 1.43, 'cellMah': 1900.0, 'cellOhm': 0.020, 'cutoffCellV': 0.95,
     'maxCurrentA': 10.0,
     'breakerA': 10.0, 'breakerHeatS': 26.4, 'breakerCoolS': 30.0, 'breakerResetS': 60.0,
+    'switch48': None, 'switch48Down': 35.0,
     'boostA': None, 'boostGrade': 0.02, 'boostHeatMax': 0.8,
     'downhillA': None, 'downhillGrade': -0.01,
     'cruiseKmh': 120.0, 'accel': 1.0, 'brakeDecel': 2.5, 'chicaneKmh': 40.0,
@@ -183,6 +185,36 @@ class Battery:
 def field_list(p):
     """使う界磁の段 (0 段から fieldSteps 段ぶん)"""
     return list(p['fieldRatios'][:max(1, int(round(p['fieldSteps'])))])
+
+
+def params_48v(p):
+    """走りながら切り替えるときの 48V の組み方 (40 本直列。界磁の段は 48V の実験の値。suzuka-sim.js の packModes と同じ)"""
+    return dict(p, series=40, parallel=1, fieldRatios=FIELD['v48'])
+
+
+def drive_switch(f_want, v, used_ah, modes, p0, cap_a):
+    """切り替えるとき ('best') の駆動: 24V で欲しい力が出なければ 48V (力の大きい方)。
+    戻り値は drive() の結果・使った組み方の番号・24V の組み方に直した電池の電流"""
+    best = None
+    for mi, (_name, pm, bm) in enumerate(modes):
+        r = drive(f_want, v, used_ah * pm['parallel'] / p0, bm, pm, cap_a * pm['parallel'] / p0)
+        if best is None or r['force'] > best[0]['force'] + 1e-6:
+            best = (r, mi)
+        if r['force'] >= f_want - 1e-6:
+            break
+    r, mi = best
+    return r, mi, r['ib'] * p0 / modes[mi][1]['parallel']
+
+
+def pack_modes(p):
+    """電池の組み方の一覧 [(名前, 値, Battery)]。switch48 があれば 24V と 48V の 2 つ"""
+    modes = [(f"{round(p['series'] * 1.2)}V", p, Battery(p))]
+    if p.get('switch48') is None:
+        return modes
+    if p['series'] != 20 or p['parallel'] != 2:
+        raise ValueError('switch48 は 24V (20 本直列 x 2 並列) の組み方から使う')
+    p48 = params_48v(p)
+    return modes + [('48V', p48, Battery(p48))]
 
 
 def drive(f_want, v, used_ah, bat, p, cap_a):
@@ -253,6 +285,15 @@ def simulate(params=None):
     p = dict(SIM_DEFAULTS)
     p.update(params or {})
     bat = Battery(p)
+    # 走りながら 24V と 48V を切り替えるとき: 使った量は 24V の組み方に直して数え (used_ah)、組み方 m では
+    # Ah・電流の上限・ブレーカーにかかる電流を 並列の数 の比で読み替える。meter_ah は電力計が数える量
+    modes = pack_modes(p)
+    p0 = p['parallel']
+    mode = 0
+    switches = []
+    time48 = 0.0
+    drive_s = 0.0
+    meter_ah = 0.0
     dt = p['dt']
     t = 0.0
     used_ah = 0.0
@@ -321,16 +362,43 @@ def simulate(params=None):
             cap_a = max(p['boostA'], p['maxCurrentA']) if boosting else p['maxCurrentA']
             if p['downhillA'] is not None and grade < p['downhillGrade']:
                 cap_a = min(cap_a, p['downhillA'])
+            cands = [mode]
+            if len(modes) > 1:
+                if isinstance(p['switch48'], (int, float)):
+                    kmh = v * 3.6
+                    if mode == 0 and kmh > p['switch48']:
+                        cands = [1]
+                    elif mode == 1 and kmh < p['switch48Down']:
+                        cands = [0]
+                elif f_want > 0:
+                    cands = [0, 1]
+            use = cands[0]
             if f_want > 0:
-                dr = drive(f_want, v, used_ah, bat, p, cap_a)
+                best = None
+                for mi in cands:
+                    _name, pm, bm = modes[mi]
+                    r = drive(f_want, v, used_ah * pm['parallel'] / p0, bm, pm, cap_a * pm['parallel'] / p0)
+                    if best is None or r['force'] > best[0]['force'] + 1e-6:
+                        best = (r, mi)
+                    if r['force'] >= f_want - 1e-6:
+                        break
+                dr, use = best
             else:
-                dr = {'force': 0.0, 'ib': 0.0, 'vb': bat.ocv(used_ah), 'im': 0.0, 'k': 1.0}
+                dr = {'force': 0.0, 'ib': 0.0, 'vb': 0.0, 'im': 0.0, 'k': 1.0}
+            if use != mode:
+                switches.append({'t': t, 'attack': a + 1, 'd': d, 'kmh': v * 3.6, 'to': modes[use][0]})
+                mode = use
+            if f_want > 0:
+                drive_s += dt
+                if mode != 0:
+                    time48 += dt
             f_motor = min(dr['force'], f_want)
             if dr['ib'] <= 0 and p['motorDragWhenCoasting'] and v > 0.05:
                 f_motor = -MOTOR.ke * MOTOR.i_fric * p['gearRatio'] / (p['tireDiameterM'] / 2) / p['chainEff']
             i = dr['ib']
+            i_base = i * p0 / modes[mode][1]['parallel']   # 24V の組み方に直した電流
             was_tripped = tripped
-            breaker_step(i)
+            breaker_step(i_base)
             if tripped and not was_tripped:
                 trips += 1
             acc = (f_motor - f_res - brake) / p['massKg']
@@ -339,7 +407,8 @@ def simulate(params=None):
             v = v_new
             d += ds
             t += dt
-            used_ah += i * dt / 3600
+            used_ah += i_base * dt / 3600
+            meter_ah += i * dt / 3600
             top_kmh = max(top_kmh, v * 3.6)
             stuck = stuck + dt if (v < 0.3 and not tripped) else 0.0
             if stuck > 20:
@@ -362,7 +431,8 @@ def simulate(params=None):
                 s += dt
     return {
         'params': p, 'attacks': attacks, 'dnf': dnf, 'trips': trips, 'topKmh': top_kmh,
-        'usedMah': used_ah * 1000, 'capacityMah': bat.cap_ah * 1000,
+        'usedMah': used_ah * 1000, 'capacityMah': bat.cap_ah * 1000, 'meterMah': meter_ah * 1000,
+        'switches': switches, 'share48': time48 / drive_s if drive_s > 0 else 0.0,
         'totalLapS': sum(x['lapS'] for x in attacks if x['finished']),
     }
 
@@ -501,12 +571,12 @@ class ACCar:
         f = self.final if final is None else final
         return [g * f for g in self.gears]
 
-    def best_gear(self, v, rho, final=None):
+    def best_gear(self, v, rho, final=None, max_gear=None):
         """速さ v [m/s] で、全開のときタイヤの力がいちばん大きいギアの比。ドライバーがすぐに切り替える運転
-        (ギア = 可変界磁の段。変速のロスはない)。同じなら低いギア (界磁が強い) を選ぶ"""
+        (ギア = 可変界磁の段と電池の組み方。変速のロスはない)。同じなら低いギアを選ぶ。max_gear までのギアだけを使う"""
         rr = self.tyre_r['radius']
         best, best_f = None, -1e18
-        for ratio in self.ratios(final):
+        for ratio in self.ratios(final)[:max_gear]:
             rpm = v / rr * ratio * 60 / (2 * math.pi)
             f = self.engine_torque(rpm, 1.0, rho)[0] * ratio
             if f > best_f + 1e-9:
@@ -556,7 +626,7 @@ class ACCar:
 
 
 def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_decel=2.5, chicane_kmh=40.0,
-                accel=1.0, dt=0.01, coast_below_grade=None, current_model=None, record=False):
+                accel=1.0, dt=0.01, coast_below_grade=None, current_model=None, record=False, max_gear=None):
     """作った AC のデータを、鈴鹿シミュと同じ運転 (全開、ブレーキは最後のシケインだけ) で走らせる。
     cruise_kmh より速くならないようにアクセルを戻す (鈴鹿シミュの「平らな所で保つ速さ」と同じ考え方)。
     current_model に鈴鹿シミュの値 (dict) を渡すと、AC が出した力をモーターのモデルで出すのに要る
@@ -574,6 +644,7 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
         cm['gearRatio'] = ratio   # スプロケットの比 (界磁の段は drive() が選ぶ)
         cm_bat = Battery(cm)
         cm_used = (cm['freezeBatteryAt'] or 0) * cm_bat.cap_ah
+        cm_modes = pack_modes(cm)
     results = []
     top = 0.0
     t_all = 0.0
@@ -598,7 +669,7 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
                 f_roll = 0.0 if v == 0 else f_roll
             f_grav = m * G * sin_t
             f_res = f_aero + f_roll + f_grav
-            ratio = acc.best_gear(v, rho, final)
+            ratio = acc.best_gear(v, rho, final, max_gear)
             m_eff = acc.effective_mass(ratio)
             rpm = v / rr * ratio * 60 / (2 * math.pi)
             lim = speed_limit(d, p)
@@ -630,7 +701,8 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
             fuel += rpm * gas_used * acc.consumption / 1000 * dt
             rpm_gas += rpm * gas_used * dt
             if current_model is not None and gas_used > 0 and f_drive > 0:
-                mah += drive(f_drive, v, cm_used, cm_bat, cm, 1e9)['ib'] * dt / 3.6
+                # 24V の組み方に直した電流 (切り替えるときは、24V で足りなければ 48V で出す)
+                mah += drive_switch(f_drive, v, cm_used, cm_modes, cm['parallel'], 1e9)[2] * dt / 3.6
             v = v_new
             d += ds
             t += dt
@@ -642,14 +714,14 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
     return {'laps': results, 'topKmh': top, 'rho': rho, 'totalS': t_all, 'ratio': acc.ratio(final)}
 
 
-def ac_top_speed_flat(acc, temp_c=20.0, final=None):
+def ac_top_speed_flat(acc, temp_c=20.0, final=None, max_gear=None):
     """平らな所で全開のときに釣り合う速さ [km/h]"""
     rho = 1.2922 - 0.0041 * temp_c
     rr = acc.tyre_r['radius']
     lo, hi = 1.0, 60.0
     for _ in range(60):
         v = (lo + hi) / 2
-        ratio = acc.best_gear(v, rho, final)
+        ratio = acc.best_gear(v, rho, final, max_gear)
         rpm = v / rr * ratio * 60 / (2 * math.pi)
         t_eng, _ = acc.engine_torque(rpm, 1.0, rho)
         f_drive = t_eng * ratio / rr
@@ -669,11 +741,12 @@ def sim_top_speed_flat(params=None):
     p.update(params or {})
     bat = Battery(p)
     used = (p['freezeBatteryAt'] or 0) * bat.cap_ah
+    modes = pack_modes(p)   # 切り替えるなら 48V も (速い所では 48V のほうが力が出る)
     lo, hi = 1.0, 60.0
     for _ in range(60):
         v = (lo + hi) / 2
         f_res = 0.5 * p['airDensity'] * p['cdA'] * v * v + p['crr'] * p['massKg'] * G
-        f = drive(1e9, v, used, bat, p, p['maxCurrentA'])['force']
+        f = drive_switch(1e9, v, used, modes, p['parallel'], p['maxCurrentA'])[0]['force']
         if f > f_res:
             lo = v
         else:
