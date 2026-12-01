@@ -49,9 +49,10 @@ PARAM_TABLE = [
      '可変界磁の 0〜6 段の界磁 (メーカーの特性図の界磁に対する割合)。2026-12-01 のチームの実験 (20T→60T、24V、後輪を浮かせて空転、'
      'アクセル 100%) の電圧と速さから、無負荷の速さが合うように出した (ene1model.FIELD_TEST)。0 段でも特性図より約 11% 速く回り、'
      '6 段で回転数は 0 段の約 1.35 倍まで'),
-    ('fieldSteps', 1, '段', 'チーム',
-     'AC で使う可変界磁の段の数 (0 段から)。実車はドライバーが 0〜6 段の 7 段で切り替えるが、AC では可変界磁をギアにするのを'
-     'やめ、0 段 (弱めない) だけにした (2026-12-01 にチームから: 1 速 = 24V、2 速 = 48V)。7 にすると 24V の 0〜6 段がギアになる'),
+    ('fieldSteps', 7, '段', 'チーム', '可変界磁の段の数 (0〜6 段)'),
+    ('fieldGears', 0, '', 'チーム',
+     '可変界磁を AC のギアにするか。0 = 自動 (速さごとにいちばん力の出る段を選んだトルクを power.lut に入れる。'
+     '2026-12-01 にチームから: 可変界磁は最初のように自動、ギアは 1 速 = 24V・2 速 = 48V)。1 = 24V の 0〜6 段をギアにする'),
     ('fieldLoss', 0.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合 (2026-11-30 に 2.0 から 0 にした。根拠がなく、AC のギアにも入れられないため)'),
     ('gears48Steps', [0], '段', 'チーム',
      '48V (40 本直列) に切り替えたときの界磁の段で、24V のギアのあとのギアにするもの。2026-12-01 にチームから: '
@@ -64,8 +65,8 @@ PARAM_TABLE = [
     ('maxCurrentA', 10.0, 'A', 'チーム', '電池から取る電流の上限 (ブレーカー 10A)'),
     ('airDensity', 1.2, 'kg/m3', '見積もり', '空気の密度。AC を 20C で走らせたときに、この密度と同じ空気抵抗になるように Cd を合わせる'),
     # ---- AC のためだけの値 ----
-    ('acBatteryUsed', 0.10, '', '見積もり',
-     'AC のモーターの力を決める電池の状態 (使った割合)。0.10 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (24V と 48V を切り替えて 6:20) と同じになる'),
+    ('acBatteryUsed', 0.17, '', '見積もり',
+     'AC のモーターの力を決める電池の状態 (使った割合)。0.17 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (24V と 48V を切り替え、可変界磁は自動で 6:19) と同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
     ('frontalAreaM2', 0.215, 'm2', 'チーム', '前面投影面積 (2026-11 にチームから)。CdA は変えずに Cd を決めるのに使う'),
     ('wheelbaseM', 1.08, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上。2026-12-01 にチームから。前は 1.61m と聞いていた)'),
@@ -110,6 +111,9 @@ REAR_TRACK_3W = 0.02
 # セットアップで選べるドリブンスプロケットの歯数 (ドライブは driveTeeth)。48V に切り替えるなら 60T より大きな歯
 # (低いギア) が少し速く、ダンロップで止まっても再発進できる。24V だけなら小さな歯 (高いギア) のほうが速い
 FINAL_TEETH = (44, 48, 52, 56, 60, 64, 68, 72)
+
+# power.lut とリミッターの回転数の上限 [rpm]。可変界磁を自動にすると、24V でも 0 段の約 1.35 倍まで回る
+RPM_MAX = 3400
 
 # 見積もりの寸法 [m]: ドライバーの目の高さ (地面から。全高 0.48m の車体の中に寝た姿勢で座る)、車体の底の高さ (地面から)、
 # ステアリングのアームの長さ
@@ -192,6 +196,8 @@ def field_ratios(P):
     """可変界磁の段ごとの界磁を、0 段 (弱めない) を 1 とした割合で (1 速 = 0 段 = 1)。AC ではこれをギア比にする:
     界磁を 0 段の k 倍に弱めたモーターは、0 段のモーターを 1/k 倍の回転数で回し、トルクを k 倍して出すのとほぼ同じ
     (逆起電力 = k x Ke x 回転数、トルク = k x Ke x 電流)。違いは、弱めたときに増える銅損 (fieldLoss) が入らないこと"""
+    if not int(P['fieldGears']):
+        return [1.0]                 # 可変界磁は自動 (power.lut に入っている)
     ks = m.field_list(sim_params(P))
     return [round(k / ks[0], 4) for k in ks]
 
@@ -214,7 +220,8 @@ def gears_48v(P, curve):
     final = sp['gearRatio']
     out = []
     for s in steps:
-        ps = dict(p48, fieldRatios=[m.FIELD['v48'][s]], fieldSteps=1)
+        # 可変界磁が自動なら、48V でもいちばん力の出る段を選ぶ (0〜6 段すべて)
+        ps = dict(p48) if not int(P['fieldGears']) else dict(p48, fieldRatios=[m.FIELD['v48'][s]], fieldSteps=1)
         res = lambda v: 0.5 * sp['airDensity'] * sp['cdA'] * v * v + sp['crr'] * sp['massKg'] * m.G
         lo, hi = 1.0, 80.0          # 鈴鹿シミュの 48V (この段だけ) の平らな所の全開の速さ
         for _ in range(60):
@@ -225,14 +232,11 @@ def gears_48v(P, curve):
                 hi = v
         v_top = lo
         f_ac = lambda g: m.interp(curve, v_top / rw * final * g * 60 / (2 * math.pi)) * g * final / rw
-        g_lo, g_hi = 0.05, 1.0      # 小さいギア比から上げていき、AC の力が抵抗を下回る所 (電圧の壁) を探す
-        for _ in range(60):
-            g = (g_lo + g_hi) / 2
-            if f_ac(g) >= res(v_top):
-                g_lo = g
-            else:
-                g_hi = g
-        out.append(round(g_lo, 4))
+        # 大きいギア比から下げていき、AC の力が抵抗に届くいちばん大きいギア比 (電圧の壁のところ) を探す
+        g = 1.0
+        while g > 0.05 and f_ac(g) < res(v_top):
+            g -= 0.0001
+        out.append(round(g, 4))
     return out
 
 
@@ -249,7 +253,8 @@ def motor_torque_curve(P, boost_a=None):
     sp = dict(m.SIM_DEFAULTS)
     sp.update(sim_params(P))
     sp['freezeBatteryAt'] = P['acBatteryUsed']
-    sp['fieldSteps'] = 1
+    if int(P['fieldGears']):
+        sp['fieldSteps'] = 1         # 可変界磁はギアで表す (power.lut は 0 段)
     bat = m.Battery(sp)
     rw = sp['tireDiameterM'] / 2
     ratio = sp['gearRatio']
@@ -261,7 +266,7 @@ def motor_torque_curve(P, boost_a=None):
         f = m.drive(1e9, v, 0.0, bat, sp, cap)['force']
         return f * rw / ratio
 
-    grid = list(range(0, 1600, 10)) + list(range(1600, 2400, 2)) + list(range(2400, 2601, 50))
+    grid = list(range(0, 1600, 10)) + list(range(1600, 3000, 2)) + list(range(3000, RPM_MAX + 1, 50))
     pts = [(float(r), torque(r)) for r in grid]
     # 0 になってから先は端の点だけ残す
     last_nonzero = max(i for i, (_, t) in enumerate(pts) if t > 1e-6)
@@ -281,7 +286,7 @@ def shift_rpm(k, curve):
     for i in range(len(k) - 1):
         q = k[i + 1] / k[i]
         r = 300.0
-        while r < 2600 and m.interp(curve, r) >= q * m.interp(curve, r * q) * (1 - 0.002):
+        while r < RPM_MAX and m.interp(curve, r) >= q * m.interp(curve, r * q) * (1 - 0.002):
             r += 1
         found.append(r)
     return min(found)
@@ -451,7 +456,7 @@ def engine_ini(P, coast_torque):
             (';', 'Motor rotor inertia, kg m2.'),
             ('INERTIA', fmt(P['motorInertia'])),
             (';', 'Motor rpm. The torque curve reaches zero before the limiter.'),
-            ('LIMITER', '2600'),
+            ('LIMITER', str(RPM_MAX)),
             ('LIMITER_HZ', '30'),
             (';', 'Kept very low: below MINIMUM AC pushes the "engine" with 15 Nm to keep it idling.'),
             ('MINIMUM', '20'),
@@ -480,9 +485,10 @@ def engine_ini(P, coast_torque):
         ]),
     ], comment=(
         'Electric motor Mitsuba M1048 (24 V) with automatic advance and a variable field, modelled as an engine.\n'
-        'power.lut = full-throttle motor torque x chain efficiency at field step 0 (not weakened), at the battery state\n'
+        'power.lut = full-throttle motor torque x chain efficiency at 24 V, at the battery state\n'
         'used by the AC model (see acBatteryUsed in tools/build_car.py). Battery current limit 10 A (breaker).\n'
-        'The gears are 24 V and 48 V (drivetrain.ini): rpm here is the rpm of the motor at 24 V, field step 0.'))
+        'The gears are 24 V and 48 V (drivetrain.ini): rpm here is the motor rpm at 24 V. With fieldGears = 0 the variable\n'
+        'field is automatic: at each rpm the torque is that of the field step giving the most force (team test 2026-12-01).'))
 
 
 def drivetrain_ini(P, k, up_rpm):
@@ -493,7 +499,9 @@ def drivetrain_ini(P, k, up_rpm):
     down_rpm = round(up_rpm * step * 0.95, -1)
     ks = m.field_list(sim_params(P))
     w_nl = (P['maxDuty'] * 24 - m.MOTOR.r_droop * m.MOTOR.i_fric) / (m.MOTOR.ke * ks[0])
-    gears = [(';', f'Gear 1 = battery 24 V (20 cells x 2), field step 0 (no-load {w_nl / ratio * P["tireDiameterM"] / 2 * 3.6:.1f} km/h at 24 V).')]
+    gears = [(';', f'Gear 1 = battery 24 V (20 cells x 2) (no-load at field step 0: {w_nl / ratio * P["tireDiameterM"] / 2 * 3.6:.1f} km/h at 24 V).')]
+    if not int(P['fieldGears']):
+        gears.append((';', 'The variable field (steps 0-6, team test 2026-12-01) is automatic: power.lut uses the best step at each rpm.'))
     if n24 > 1:
         gears += [
             (';', f'Gears 1-{n24} are the steps 0-{n24 - 1} of the variable field of the motor at 24 V.'),
@@ -818,7 +826,7 @@ def setup_ini(P):
         pressure('PRESSURE_LR', 'Pressure LR', '0', '4'),
         pressure('PRESSURE_RR', 'Pressure RR', '1', '4'),
         ('FINAL_GEAR_RATIO', [
-            (';', 'Driven sprocket (drive 20T). With 48 V in gear 2, 56T-64T give about the same lap time;'),
+            (';', 'Driven sprocket (drive 20T). With 48 V in gear 2, 60T-64T give the best lap time;'),
             (';', '64T and more can restart after a stop on the steepest part of the Dunlop climb'),
             (';', '(61-69 N with a 30 A controller, 59 N needed).'),
             ('RATIOS', 'final.rto'), ('NAME', 'Final Gear Ratio'), ('POS_X', '0.5'), ('POS_Y', '0'),
@@ -952,8 +960,8 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
     desc = (
         f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
         f'モーター ミツバ M1048 (24V、自動進角・可変界磁)。'
-        + (f'1 速 = 電池 24V、2 速 = 48V (どちらも可変界磁は 0 段。48V の 2 速は 20km/h より遅いと本物より力が小さい)。'
-           if int(P['fieldSteps']) == 1 and len(P['gears48Steps']) == 1 else
+        + (f'1 速 = 電池 24V、2 速 = 48V (可変界磁は自動。48V の 2 速は 20km/h より遅いと本物より力が小さい)。'
+           if not int(P['fieldGears']) else
            f'ギア 1〜{int(P["fieldSteps"])} 速 = 24V の可変界磁の段、そのあと = 48V。')
         + f'スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
         f'IRC EC-R 14 インチ、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
@@ -1022,7 +1030,7 @@ def build_car(P, car, out_root, consumption=None):
     files = {
         'engine.ini': engine_ini(P, coast),
         'power.lut': lut_text(curve),
-        'coast.lut': lut_text([(0, 0), (20, 0), (1780, -coast), (2600, -coast * (2600 - 20) / (1780 - 20))]),
+        'coast.lut': lut_text([(0, 0), (20, 0), (1780, -coast), (RPM_MAX, -coast * (RPM_MAX - 20) / (1780 - 20))]),
         'throttle.lut': lut_text([(x, x) for x in range(0, 101, 10)], nd=1),
         'drivetrain.ini': drivetrain_ini(P, k, up_rpm),
         'final.rto': final_rto(P),
