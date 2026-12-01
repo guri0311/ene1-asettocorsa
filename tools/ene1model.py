@@ -286,14 +286,13 @@ def simulate(params=None):
     p.update(params or {})
     bat = Battery(p)
     # 走りながら 24V と 48V を切り替えるとき: 使った量は 24V の組み方に直して数え (used_ah)、組み方 m では
-    # Ah・電流の上限・ブレーカーにかかる電流を 並列の数 の比で読み替える。meter_ah は電力計が数える量
+    # Ah・電流の上限・ブレーカーにかかる電流を 並列の数 の比で読み替える (電力計も 32V より上では 2 倍で数え、同じ値になる)
     modes = pack_modes(p)
     p0 = p['parallel']
     mode = 0
     switches = []
     time48 = 0.0
     drive_s = 0.0
-    meter_ah = 0.0
     dt = p['dt']
     t = 0.0
     used_ah = 0.0
@@ -408,7 +407,6 @@ def simulate(params=None):
             d += ds
             t += dt
             used_ah += i_base * dt / 3600
-            meter_ah += i * dt / 3600
             top_kmh = max(top_kmh, v * 3.6)
             stuck = stuck + dt if (v < 0.3 and not tripped) else 0.0
             if stuck > 20:
@@ -431,7 +429,7 @@ def simulate(params=None):
                 s += dt
     return {
         'params': p, 'attacks': attacks, 'dnf': dnf, 'trips': trips, 'topKmh': top_kmh,
-        'usedMah': used_ah * 1000, 'capacityMah': bat.cap_ah * 1000, 'meterMah': meter_ah * 1000,
+        'usedMah': used_ah * 1000, 'capacityMah': bat.cap_ah * 1000,
         'switches': switches, 'share48': time48 / drive_s if drive_s > 0 else 0.0,
         'totalLapS': sum(x['lapS'] for x in attacks if x['finished']),
     }
