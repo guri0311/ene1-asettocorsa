@@ -257,6 +257,17 @@ def check_values(car, rep, P):
            'トレッドが build_car.py と同じで、規則 (380mm 以上) を満たす', f'{susp["FRONT"]["TRACK"]} m')
     rep.ok(close(float(susp['BASIC']['WHEELBASE']), P['wheelbaseM'], abs_=1e-6) and float(susp['BASIC']['WHEELBASE']) >= 1.0,
            'ホイールベースが build_car.py と同じで、規則 (1,000mm 以上) を満たす', f'{susp["BASIC"]["WHEELBASE"]} m')
+    rep.ok(P['bodyLengthM'] <= 3.5 and P['bodyWidthM'] <= 1.7 and P['bodyHeightM'] <= 1.8,
+           '車体の大きさが規則 (全長 3,500mm・全幅 1,700mm・全高 1,800mm 以下) を満たす',
+           f'{P["bodyLengthM"]} x {P["bodyWidthM"]} x {P["bodyHeightM"]} m')
+    rep.ok(P['frontTrackM'] + 0.047 <= P['bodyWidthM'] and P['wheelbaseM'] < P['bodyLengthM'],
+           '前輪 (トレッド + タイヤの幅) とホイールベースが車体の大きさに収まる',
+           f'前輪の外側 {P["frontTrackM"] + 0.047:.3f} m / 全幅 {P["bodyWidthM"]} m')
+    rep.ok(P['frontalAreaM2'] <= P['bodyWidthM'] * P['bodyHeightM'],
+           '前面投影面積が 全幅 x 全高 より小さい', f'{P["frontalAreaM2"]} / {P["bodyWidthM"] * P["bodyHeightM"]:.4f} m2')
+    eyes_y = float(ini['car']['GRAPHICS']['DRIVEREYES'].split(',')[1])
+    rep.ok(0.2 < b.EYE_HEIGHT < P['bodyHeightM'], 'ドライバーの目の高さが全高より低い (見積もり)',
+           f'{b.EYE_HEIGHT} m (重心から {eyes_y:+.3f} m) / 全高 {P["bodyHeightM"]} m')
     inboard = float(susp['FRONT']['WBCAR_TOP_FRONT'].split(',')[0])
     rep.ok(inboard < float(susp['FRONT']['TRACK']) / 2, '前のサスペンションの車体側の点が、車の真ん中を越えない')
 
