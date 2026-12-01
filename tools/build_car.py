@@ -74,6 +74,10 @@ PARAM_TABLE = [
     ('bodyLengthM', 2.68, 'm', 'チーム', '全長 (規則は 3.5m 以下。2026-12-01 にチームから)。物理には使わず、規則と寸法の確かめに使う'),
     ('bodyWidthM', 0.51, 'm', 'チーム', '全幅 (規則は 1.7m 以下。2026-12-01 にチームから)。前面投影面積はこれ x 全高より小さい'),
     ('bodyHeightM', 0.48, 'm', 'チーム', '全高 (規則は 1.8m 以下。2026-12-01 にチームから)。ドライバーの目の高さはこれより低くする'),
+    ('groundClearanceM', 0.031, 'm', 'チーム', '地面から車体の底まで (2026-12-01 にチームから。前は 0.06m の見積もり)。当たり判定の箱の底の高さ'),
+    ('noseToFrontAxleM', 1.00, 'm', 'チーム', '車体の先端から前輪の中心まで (2026-12-01 にチームから)'),
+    ('eyeFromNoseM', 1.70, 'm', 'チーム', 'ドライバーの目の位置: 車体の先端から後ろへ (2026-12-01 にチームから)'),
+    ('eyeHeightM', 0.35, 'm', 'チーム', 'ドライバーの目の高さ (地面から。2026-12-01 にチームから。前は 0.40m の見積もり)'),
     ('cgHeightM', 0.17, 'm', 'チーム', '重心の高さ (地面から。ドライバーと車輪も入れた全体。2026-11 に 0.20 から 0.17 に下げた)'),
     ('frontWeight', 62.0 / 85.5, '', 'チーム', '前輪 2 本にかかる重さの割合 (測った荷重 左 31 + 右 31 = 62kg / 合計 85.5kg、前 7.25 : 後 2.75)'),
     ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
@@ -115,10 +119,7 @@ FINAL_TEETH = (44, 48, 52, 56, 60, 64, 68, 72)
 # power.lut とリミッターの回転数の上限 [rpm]。可変界磁を自動にすると、24V でも 0 段の約 1.35 倍まで回る
 RPM_MAX = 3400
 
-# 見積もりの寸法 [m]: ドライバーの目の高さ (地面から。全高 0.48m の車体の中に寝た姿勢で座る)、車体の底の高さ (地面から)、
-# ステアリングのアームの長さ
-EYE_HEIGHT = 0.40
-GROUND_CLEARANCE = 0.06
+# 見積もりの寸法 [m]: ステアリングのアームの長さ
 STEER_ARM = 0.07
 
 # AC の空気の密度は気温で決まり (1.2922 - 0.0041 x 気温)、エンジン (ここではモーター) のトルクにも
@@ -371,6 +372,12 @@ def geometry(P):
 # ---------------------------------------------------------------------------
 #  ファイルごとの中身
 
+def eye_z(P, geo):
+    """ドライバーの目の前後の位置 (重心から前が +)。重心から前輪までは ホイールベース x (1 - CG_LOCATION)"""
+    front_axle = P['wheelbaseM'] * (1 - geo['cg_location'])
+    return round(front_axle + P['noseToFrontAxleM'] - P['eyeFromNoseM'], 5)
+
+
 def car_ini(P, car, geo, consumption):
     full_l = P['parallel'] * P['cellMah'] / P['batteryGaugeMahPerL']
     h = geo['h_body']
@@ -389,7 +396,8 @@ def car_ini(P, car, geo, consumption):
             ('INERTIA', vec(0.45, 0.30, 2.20)),
         ]),
         ('GRAPHICS', [
-            ('DRIVEREYES', vec(0, EYE_HEIGHT - h, -0.35)),
+            (';', f'Driver eyes {fmt(P["eyeFromNoseM"])} m behind the nose and {fmt(P["eyeHeightM"])} m above the ground (team).'),
+            ('DRIVEREYES', vec(0, P['eyeHeightM'] - h, eye_z(P, geo))),
             ('ONBOARD_EXPOSURE', '30'),
             ('OUTBOARD_EXPOSURE', '30'),
             ('ON_BOARD_PITCH_ANGLE', '-3'),
@@ -904,10 +912,10 @@ def driver3d_ini(P):
 
 def colliders_ini(P, geo):
     size_y = 0.08
-    centre_y = GROUND_CLEARANCE + size_y / 2 - geo['h_body']
+    centre_y = P['groundClearanceM'] + size_y / 2 - geo['h_body']
     return ini_text([
         ('COLLIDER_0', [
-            (';', f'Box under the car (from the CG, m). Its bottom is {fmt(GROUND_CLEARANCE * 100)} cm above the ground.'),
+            (';', f'Box under the car (from the CG, m). Its bottom is {fmt(P["groundClearanceM"] * 100)} cm above the ground.'),
             ('CENTRE', vec(0, centre_y, P['wheelbaseM'] * (0.5 - geo['cg_location']))),
             ('SIZE', vec(round(P['frontTrackM'] - 0.06, 3), size_y, round(P['wheelbaseM'], 3))),
         ]),
