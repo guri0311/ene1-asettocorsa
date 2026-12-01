@@ -257,6 +257,17 @@ def check_values(car, rep, P):
            'トレッドが build_car.py と同じで、規則 (380mm 以上) を満たす', f'{susp["FRONT"]["TRACK"]} m')
     rep.ok(close(float(susp['BASIC']['WHEELBASE']), P['wheelbaseM'], abs_=1e-6) and float(susp['BASIC']['WHEELBASE']) >= 1.0,
            'ホイールベースが build_car.py と同じで、規則 (1,000mm 以上) を満たす', f'{susp["BASIC"]["WHEELBASE"]} m')
+    rep.ok(P['bodyLengthM'] <= 3.5 and P['bodyWidthM'] <= 1.7 and P['bodyHeightM'] <= 1.8,
+           '車体の大きさが規則 (全長 3,500mm・全幅 1,700mm・全高 1,800mm 以下) を満たす',
+           f'{P["bodyLengthM"]} x {P["bodyWidthM"]} x {P["bodyHeightM"]} m')
+    rep.ok(P['frontTrackM'] + 0.047 <= P['bodyWidthM'] and P['wheelbaseM'] < P['bodyLengthM'],
+           '前輪 (トレッド + タイヤの幅) とホイールベースが車体の大きさに収まる',
+           f'前輪の外側 {P["frontTrackM"] + 0.047:.3f} m / 全幅 {P["bodyWidthM"]} m')
+    rep.ok(P['frontalAreaM2'] <= P['bodyWidthM'] * P['bodyHeightM'],
+           '前面投影面積が 全幅 x 全高 より小さい', f'{P["frontalAreaM2"]} / {P["bodyWidthM"] * P["bodyHeightM"]:.4f} m2')
+    eyes_y = float(ini['car']['GRAPHICS']['DRIVEREYES'].split(',')[1])
+    rep.ok(0.2 < b.EYE_HEIGHT < P['bodyHeightM'], 'ドライバーの目の高さが全高より低い (見積もり)',
+           f'{b.EYE_HEIGHT} m (重心から {eyes_y:+.3f} m) / 全高 {P["bodyHeightM"]} m')
     inboard = float(susp['FRONT']['WBCAR_TOP_FRONT'].split(',')[0])
     rep.ok(inboard < float(susp['FRONT']['TRACK']) / 2, '前のサスペンションの車体側の点が、車の真ん中を越えない')
 
@@ -283,13 +294,26 @@ def check_values(car, rep, P):
     rep.ok(acc.cl == 0, '揚力がない')
 
     # モーター
-    # 可変界磁の段 = ギア (1 速は界磁そのまま。シフトアップで界磁を弱める)
+    # 可変界磁の段 = ギア (1 速は 0 段で弱めない。シフトアップで界磁を弱める)。そのあとのギアは 48V に切り替えたときの段
     k = b.field_ratios(P)
-    rep.ok(len(acc.gears) == int(P['fieldSteps']) and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
-           f'ギア {int(P["fieldSteps"])} 段 = 可変界磁の段 (1 速は界磁そのまま)', ', '.join(f'{x:g}' for x in acc.gears))
-    nl_kmh = m.MOTOR.nl_rpm / acc.gears[-1] / (P['drivenTeeth'] / P['driveTeeth']) * 2 * math.pi / 60 * P['tireDiameterM'] / 2 * 3.6
-    rep.ok(100 <= nl_kmh <= 120, 'いちばん上のギア (界磁をいちばん弱めた段) の無負荷の速さ (24V) が約 110km/h (チームの見立て)',
-           f'{nl_kmh:.1f} km/h')
+    n = int(P['fieldSteps'])
+    rep.ok(len(acc.gears) >= n and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
+           f'ギア 1〜{n} 速 = 24V の可変界磁の 0〜{n - 1} 段 (1 速は 0 段 = 1)', ', '.join(f'{x:g}' for x in acc.gears[:n]))
+    k48 = b.gears_48v(P, acc.power)
+    rep.ok(len(acc.gears) == n + len(k48) and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears[n:], k48))
+           and all(acc.gears[i + 1] < acc.gears[i] for i in range(len(acc.gears) - 1)),
+           f'ギア {n + 1} 速から = 48V に切り替えたときの段 {P["gears48Steps"]} (ギア比は順に小さくなる)',
+           ', '.join(f'{x:g}' for x in acc.gears[n:]) or 'なし (24V だけ)')
+    # チームの実験 (2026-12-01、24V、20T→60T、後輪を浮かせて空転、アクセル 100%) の無負荷の速さを、AC のギアで出し直す
+    if P['fieldRatios'] == m.FIELD['v24']:
+        k0 = m.field_list(b.sim_params(P))[0]
+        t = m.FIELD_TEST
+        worst = 0.0
+        for g, (volt, kmh) in zip(acc.gears[:n], t['v24'][:n]):
+            w = (P['maxDuty'] * volt - m.MOTOR.r_droop * m.MOTOR.i_fric) / (m.MOTOR.ke * k0 * g)
+            worst = max(worst, abs(w / t['gearRatio'] * t['tireDiameterM'] / 2 * 3.6 / kmh - 1))
+        rep.ok(worst < 0.002, 'ギアごとの無負荷の速さが、チームの実験 (24V・20T→60T) と合う (0.2% 以内)',
+               f'いちばん大きなずれ {worst * 100:.2f}%')
     gb = ini['drivetrain']['GEARBOX']
     rep.ok(float(gb['CHANGE_UP_TIME']) <= 20 and float(gb['CHANGE_DN_TIME']) <= 20 and float(gb['AUTO_CUTOFF_TIME']) == 0
            and float(ini['drivetrain']['AUTO_SHIFTER']['GAS_CUTOFF_TIME']) == 0,
@@ -320,6 +344,10 @@ def check_driving(car, acc, rep, P, quick):
     sp = dict(b.sim_params(P), freezeBatteryAt=P['acBatteryUsed'])
     dt = 0.02
     rows = []
+    # 48V のギアがあるときは、1 周のタイムの比べを 2% までにする: AC はトルクの曲線を 1 つしか持てないので、48V を
+    # 「界磁をさらに弱めたギア」で表すと、40〜60km/h で本物の 48V より力が数 % 小さくなる (モーターの電流が多いぶん
+    # 銅損が大きく出る)。24V だけの比べは 1% のまま
+    lap_tol = 0.02 if len(acc.gears) > int(P['fieldSteps']) else 0.01
 
     # 平らな所の最高速
     v_ac = m.ac_top_speed_flat(acc, temp_c=20)
@@ -328,33 +356,45 @@ def check_driving(car, acc, rep, P, quick):
     # 界磁をいちばん弱める最高速のあたりで AC が 1km/h ほど速く出るので、1.5km/h まで合っていればよいとする
     rep.ok(close(v_ac, v_sim, abs_=1.5), '平らな所の全開の速さが鈴鹿シミュと合う (1.5km/h 以内)', f'AC {v_ac:.2f} / シミュ {v_sim:.2f} km/h')
 
-    # 1 周 (全開と控えめ)
-    cruises = [(120, '全開 (10A)'), (61.3, '控えめ (平らな所 61.3km/h)')]
+    # 1 周 (全開と、平らな所の速さを抑えた走り)。48V のギアがあれば、鈴鹿シミュは「24V で足りないときだけ 48V」
+    cruises = [(120, '全開 (10A)'), (70, '控えめ (平らな所 70km/h)')]
     if not quick:
-        # 50km/h だとダンロップの上り (6.8%) で止まる (鈴鹿シミュ)。AC はアイドルのしくみではうように登るので比べない
-        cruises.append((55, 'ゆっくり (平らな所 55km/h)'))
+        cruises.append((60, 'ゆっくり (平らな所 60km/h)'))
     for cruise, name in cruises:
         r = m.ac_simulate(acc, temp_c=20, cruise_kmh=cruise, dt=dt, current_model=sp)
         s = m.simulate(dict(sp, cruiseKmh=cruise, attacks=1))
         lap = r['laps'][0]
         sl = s['attacks'][0]
         rows.append((name, lap, sl, r['topKmh'], s['topKmh']))
-        rep.ok(close(lap['lapS'], sl['lapS'], rel=0.01), f'1 周のタイムが鈴鹿シミュと合う: {name}',
+        rep.ok(close(lap['lapS'], sl['lapS'], rel=lap_tol), f'1 周のタイムが鈴鹿シミュと合う ({lap_tol * 100:.0f}% 以内): {name}',
                f'AC {m.fmt_lap(lap["lapS"])} / シミュ {m.fmt_lap(sl["lapS"])}')
         if cruise == 120:
             rep.ok(close(lap['fuelL'] * P['batteryGaugeMahPerL'], sl['mAh'], rel=0.01),
                    '全開の 1 周で、燃料計の減りが鈴鹿シミュの電池の使用量と合う',
                    f'{lap["fuelL"] * P["batteryGaugeMahPerL"]:.0f} / {sl["mAh"]:.0f} mAh')
 
+    # 24V だけ (ギア 1〜7 速。48V に切り替えない)
+    n24 = int(P['fieldSteps'])
+    if len(acc.gears) > n24:
+        sp24 = dict(sp, switch48=None)
+        v_ac = m.ac_top_speed_flat(acc, temp_c=20, max_gear=n24)
+        v_sim = m.sim_top_speed_flat(sp24)
+        rep.ok(close(v_ac, v_sim, abs_=1.5), '24V だけ: 平らな所の全開の速さが鈴鹿シミュと合う', f'AC {v_ac:.2f} / シミュ {v_sim:.2f} km/h')
+        r = m.ac_simulate(acc, temp_c=20, dt=dt, max_gear=n24, current_model=sp24)
+        s = m.simulate(dict(sp24, attacks=1))
+        rows.append(('24V だけ (1 速)' if n24 == 1 else f'24V だけ (ギア 1〜{n24} 速)', r['laps'][0], s['attacks'][0], r['topKmh'], s['topKmh']))
+        rep.ok(close(r['laps'][0]['lapS'], s['attacks'][0]['lapS'], rel=0.01), '24V だけ: 1 周のタイムが鈴鹿シミュと合う',
+               f'AC {m.fmt_lap(r["laps"][0]["lapS"])} / シミュ {m.fmt_lap(s["attacks"][0]["lapS"])}')
+
     # ギア (ドリブンの歯数)
     gear_rows = []
-    teeth_list = (60, 66, 72, 78) if not quick else (60, 78)
+    teeth_list = b.FINAL_TEETH if not quick else (b.FINAL_TEETH[0], b.FINAL_TEETH[-1])
     for teeth in teeth_list:
         ratio = teeth / P['driveTeeth']
         r = m.ac_simulate(acc, temp_c=20, final=ratio / acc.gear1, dt=dt)
         s = m.simulate(dict(sp, gearRatio=ratio, attacks=1))
         gear_rows.append((teeth, r['laps'][0]['lapS'], s['attacks'][0]['lapS']))
-        rep.ok(close(r['laps'][0]['lapS'], s['attacks'][0]['lapS'], rel=0.01), f'ギア {P["driveTeeth"]}T→{teeth}T の 1 周が鈴鹿シミュと合う',
+        rep.ok(close(r['laps'][0]['lapS'], s['attacks'][0]['lapS'], rel=lap_tol), f'ギア {P["driveTeeth"]}T→{teeth}T の 1 周が鈴鹿シミュと合う ({lap_tol * 100:.0f}% 以内)',
                f'AC {m.fmt_lap(r["laps"][0]["lapS"])} / シミュ {m.fmt_lap(s["attacks"][0]["lapS"])}')
 
     # 気温 (AC は気温で空気の密度とモーターの力が変わる)

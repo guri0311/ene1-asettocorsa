@@ -39,30 +39,40 @@ PARAM_TABLE = [
     ('cdA', 0.075 * 0.215, 'm2', 'チーム', '空気抵抗係数 x 前面投影面積 (2026-11 にチームから: Cd 0.075 x A 0.215m2 = 0.016125)'),
     ('tireDiameterM', 0.348, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 14 インチ。14x1.75 = ETRTO 47-254 として 254 + 2 x 47 = 348mm。太さは見積もり)'),
     ('tyrePressureBar', 4.9, 'bar', 'チーム', 'タイヤの空気圧'),
-    ('driveTeeth', 25, '', 'チーム', 'ドライブスプロケットの歯数'),
+    ('driveTeeth', 20, '', 'チーム', 'ドライブスプロケットの歯数 (2026-12-01 の可変界磁の実験のときの歯数。前は 25)'),
     ('drivenTeeth', 60, '', 'チーム', 'ドリブンスプロケットの歯数'),
     ('chainEff', 0.97, '', '見積もり', 'チェーンの効率'),
     ('ctrlEff', 0.97, '', '見積もり', 'コントローラーの効率'),
     ('motorMaxA', 30.0, 'A', '見積もり', 'コントローラーがモーターに流す電流の上限 (発進の力を決める)'),
     ('maxDuty', 0.98, '', '見積もり', 'コントローラーが出せる電圧の割合'),
-    ('fieldMin', 0.442, '', 'チーム',
-     '可変界磁のいちばん弱めた段 (5 段目) の界磁。5 段目は無負荷で約 110km/h (チームの見立て。24V・60T・14 インチで界磁そのままは '
-     '48.7km/h なので 48.7 / 110)。回転数は約 2.26 倍まで'),
-    ('fieldSteps', 5, '段', 'チーム', '可変界磁の段の数。ドライバーが切り替える。AC ではギア 1〜5 速 (間の段は等しく分けた見積もり)'),
+    ('fieldRatios', m.FIELD['v24'], '', 'チーム',
+     '可変界磁の 0〜6 段の界磁 (メーカーの特性図の界磁に対する割合)。2026-12-01 のチームの実験 (20T→60T、24V、後輪を浮かせて空転、'
+     'アクセル 100%) の電圧と速さから、無負荷の速さが合うように出した (ene1model.FIELD_TEST)。0 段でも特性図より約 11% 速く回り、'
+     '6 段で回転数は 0 段の約 1.35 倍まで'),
+    ('fieldSteps', 1, '段', 'チーム',
+     'AC で使う可変界磁の段の数 (0 段から)。実車はドライバーが 0〜6 段の 7 段で切り替えるが、AC では可変界磁をギアにするのを'
+     'やめ、0 段 (弱めない) だけにした (2026-12-01 にチームから: 1 速 = 24V、2 速 = 48V)。7 にすると 24V の 0〜6 段がギアになる'),
     ('fieldLoss', 0.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合 (2026-11-30 に 2.0 から 0 にした。根拠がなく、AC のギアにも入れられないため)'),
+    ('gears48Steps', [0], '段', 'チーム',
+     '48V (40 本直列) に切り替えたときの界磁の段で、24V のギアのあとのギアにするもの。2026-12-01 にチームから: '
+     '1 速 = 24V、2 速 = 48V (どちらも界磁は 0 段)。[] にすると 24V だけの車になる'),
     ('series', 20, '本', 'チーム', '電池の直列の数'),
     ('parallel', 2, '本', 'チーム', '電池の並列の数'),
+    ('fullCellV', 1.43, 'V', 'チーム', '満充電で走る前の電池 1 本の電圧 (2026-12-01 にチームから: 24V の初期電圧 28.6V / 20 本)'),
     ('cellMah', 1900.0, 'mAh', '見積もり', '電池 1 本の容量 (エネループ スタンダードの最小容量)'),
     ('cellOhm', 0.020, 'ohm', 'チーム', '電池 1 本の内部抵抗'),
     ('maxCurrentA', 10.0, 'A', 'チーム', '電池から取る電流の上限 (ブレーカー 10A)'),
     ('airDensity', 1.2, 'kg/m3', '見積もり', '空気の密度。AC を 20C で走らせたときに、この密度と同じ空気抵抗になるように Cd を合わせる'),
     # ---- AC のためだけの値 ----
-    ('acBatteryUsed', 0.32, '', '見積もり',
-     'AC のモーターの力を決める電池の状態 (使った割合)。0.32 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (6:22) と同じになる'),
+    ('acBatteryUsed', 0.10, '', '見積もり',
+     'AC のモーターの力を決める電池の状態 (使った割合)。0.10 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (24V と 48V を切り替えて 6:20) と同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
     ('frontalAreaM2', 0.215, 'm2', 'チーム', '前面投影面積 (2026-11 にチームから)。CdA は変えずに Cd を決めるのに使う'),
-    ('wheelbaseM', 1.61, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上。2026-11 に測った)'),
-    ('frontTrackM', 0.41, 'm', 'チーム', 'トレッド (前 2 輪の間。規則は 0.38m 以上。2026-11 に測った)'),
+    ('wheelbaseM', 1.08, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上。2026-12-01 にチームから。前は 1.61m と聞いていた)'),
+    ('frontTrackM', 0.40, 'm', 'チーム', 'トレッド (前 2 輪の間。規則は 0.38m 以上。2026-12-01 にチームから。前は 0.41m)'),
+    ('bodyLengthM', 2.68, 'm', 'チーム', '全長 (規則は 3.5m 以下。2026-12-01 にチームから)。物理には使わず、規則と寸法の確かめに使う'),
+    ('bodyWidthM', 0.51, 'm', 'チーム', '全幅 (規則は 1.7m 以下。2026-12-01 にチームから)。前面投影面積はこれ x 全高より小さい'),
+    ('bodyHeightM', 0.48, 'm', 'チーム', '全高 (規則は 1.8m 以下。2026-12-01 にチームから)。ドライバーの目の高さはこれより低くする'),
     ('cgHeightM', 0.17, 'm', 'チーム', '重心の高さ (地面から。ドライバーと車輪も入れた全体。2026-11 に 0.20 から 0.17 に下げた)'),
     ('frontWeight', 62.0 / 85.5, '', 'チーム', '前輪 2 本にかかる重さの割合 (測った荷重 左 31 + 右 31 = 62kg / 合計 85.5kg、前 7.25 : 後 2.75)'),
     ('frontHubKg', 2.0, 'kg', '見積もり', '前輪 1 本ぶんのばね下の重さ (ホイール・タイヤ・ハブ・ブレーキ)'),
@@ -97,8 +107,13 @@ CARS = [
 # 1 本の後輪を見立てる 2 本の間隔 [m]
 REAR_TRACK_3W = 0.02
 
-# 見積もりの寸法 [m]: ドライバーの目の高さ (地面から)、車体の底の高さ (地面から)、ステアリングのアームの長さ
-EYE_HEIGHT = 0.50
+# セットアップで選べるドリブンスプロケットの歯数 (ドライブは driveTeeth)。48V に切り替えるなら 60T より大きな歯
+# (低いギア) が少し速く、ダンロップで止まっても再発進できる。24V だけなら小さな歯 (高いギア) のほうが速い
+FINAL_TEETH = (44, 48, 52, 56, 60, 64, 68, 72)
+
+# 見積もりの寸法 [m]: ドライバーの目の高さ (地面から。全高 0.48m の車体の中に寝た姿勢で座る)、車体の底の高さ (地面から)、
+# ステアリングのアームの長さ
+EYE_HEIGHT = 0.40
 GROUND_CLEARANCE = 0.06
 STEER_ARM = 0.07
 
@@ -164,25 +179,73 @@ def sim_params(P):
         'massKg': P['massKg'], 'crr': P['crr'], 'cdA': P['cdA'], 'airDensity': P['airDensity'],
         'tireDiameterM': P['tireDiameterM'], 'gearRatio': P['drivenTeeth'] / P['driveTeeth'],
         'chainEff': P['chainEff'], 'ctrlEff': P['ctrlEff'], 'motorMaxA': P['motorMaxA'], 'maxDuty': P['maxDuty'],
-        'fieldMin': P['fieldMin'], 'fieldSteps': int(P['fieldSteps']), 'fieldLoss': P['fieldLoss'], 'series': int(P['series']),
-        'parallel': int(P['parallel']), 'cellMah': P['cellMah'], 'cellOhm': P['cellOhm'],
+        'fieldRatios': list(P['fieldRatios']), 'fieldSteps': int(P['fieldSteps']), 'fieldLoss': P['fieldLoss'],
+        'series': int(P['series']), 'parallel': int(P['parallel']), 'fullCellV': P['fullCellV'],
+        'cellMah': P['cellMah'], 'cellOhm': P['cellOhm'],
         'maxCurrentA': P['maxCurrentA'],
+        # AC のギアには 48V の段もあり、いちばん力の出るギアを選ぶ運転なので、鈴鹿シミュでは「24V で足りないときだけ 48V」
+        'switch48': 'best' if P['gears48Steps'] else None,
     }
 
 
 def field_ratios(P):
-    """可変界磁の段ごとの界磁 k (1 段目 = 特性図のまま)。AC ではこれをギア比にする:
-    界磁を k に弱めたモーターは、界磁そのままのモーターを k 倍の回転数で回し、トルクを k 倍して出すのとほぼ同じ
+    """可変界磁の段ごとの界磁を、0 段 (弱めない) を 1 とした割合で (1 速 = 0 段 = 1)。AC ではこれをギア比にする:
+    界磁を 0 段の k 倍に弱めたモーターは、0 段のモーターを 1/k 倍の回転数で回し、トルクを k 倍して出すのとほぼ同じ
     (逆起電力 = k x Ke x 回転数、トルク = k x Ke x 電流)。違いは、弱めたときに増える銅損 (fieldLoss) が入らないこと"""
-    n = int(P['fieldSteps'])
-    return [1.0 if n == 1 else 1 - (1 - P['fieldMin']) * s / (n - 1) for s in range(n)]
+    ks = m.field_list(sim_params(P))
+    return [round(k / ks[0], 4) for k in ks]
+
+
+def gears_48v(P, curve):
+    """48V に切り替えたときの段 (gears48Steps) を、AC のギア比に直す。AC の power.lut は 24V の 0 段のモーター
+    なので、48V は「電圧が 2 倍の分だけ、界磁をさらに弱めたモーター」のギアで表す。電池の電流で力が決まる所では
+    どのギアでも出力はほぼ同じなので、平らな所の全開の速さ (タイヤの力 = 抵抗) が鈴鹿シミュの 48V と同じになる
+    ギア比にする。低い速さ (約 20km/h より下) では、このギアは本物の 48V より力が小さくなる"""
+    steps = [int(x) for x in P['gears48Steps']]
+    if not steps:
+        return []
+    sp = dict(m.SIM_DEFAULTS)
+    sp.update(sim_params(P))
+    sp['freezeBatteryAt'] = P['acBatteryUsed']
+    p48 = m.params_48v(sp)
+    bat48 = m.Battery(p48)
+    cap48 = sp['maxCurrentA'] * p48['parallel'] / sp['parallel']
+    rw = sp['tireDiameterM'] / 2
+    final = sp['gearRatio']
+    out = []
+    for s in steps:
+        ps = dict(p48, fieldRatios=[m.FIELD['v48'][s]], fieldSteps=1)
+        res = lambda v: 0.5 * sp['airDensity'] * sp['cdA'] * v * v + sp['crr'] * sp['massKg'] * m.G
+        lo, hi = 1.0, 80.0          # 鈴鹿シミュの 48V (この段だけ) の平らな所の全開の速さ
+        for _ in range(60):
+            v = (lo + hi) / 2
+            if m.drive(1e9, v, 0.0, bat48, ps, cap48)['force'] > res(v):
+                lo = v
+            else:
+                hi = v
+        v_top = lo
+        f_ac = lambda g: m.interp(curve, v_top / rw * final * g * 60 / (2 * math.pi)) * g * final / rw
+        g_lo, g_hi = 0.05, 1.0      # 小さいギア比から上げていき、AC の力が抵抗を下回る所 (電圧の壁) を探す
+        for _ in range(60):
+            g = (g_lo + g_hi) / 2
+            if f_ac(g) >= res(v_top):
+                g_lo = g
+            else:
+                g_hi = g
+        out.append(round(g_lo, 4))
+    return out
+
+
+def all_gears(P, curve):
+    """AC のギア: 1〜7 速 = 24V の界磁の 0〜6 段、そのあと = 48V の段 (gears48Steps)"""
+    return field_ratios(P) + gears_48v(P, curve)
 
 
 def motor_torque_curve(P, boost_a=None):
-    """界磁そのまま (1 段目) で全開のときのモーター軸のトルク x チェーンの効率 [N*m] を、モーターの回転数 [rpm] ごとに。
+    """可変界磁の 0 段 (弱めない) で全開のときのモーター軸のトルク x チェーンの効率 [N*m] を、モーターの回転数 [rpm] ごとに。
     鈴鹿シミュの drive() で、電池を acBatteryUsed だけ使った状態の電圧で計算する。
     AC の power.lut はこの値 (駆動系の損失を引いたトルク。AC の駆動系には効率の項がない)。界磁を弱めるのは AC のギア
-    (field_ratios) で、power.lut の回転数は「界磁そのままに直した回転数」になる"""
+    (field_ratios) で、power.lut の回転数は「0 段に直した回転数」になる"""
     sp = dict(m.SIM_DEFAULTS)
     sp.update(sim_params(P))
     sp['freezeBatteryAt'] = P['acBatteryUsed']
@@ -198,7 +261,7 @@ def motor_torque_curve(P, boost_a=None):
         f = m.drive(1e9, v, 0.0, bat, sp, cap)['force']
         return f * rw / ratio
 
-    grid = list(range(0, 1600, 10)) + list(range(1600, 2000, 2)) + list(range(2000, 2601, 50))
+    grid = list(range(0, 1600, 10)) + list(range(1600, 2400, 2)) + list(range(2400, 2601, 50))
     pts = [(float(r), torque(r)) for r in grid]
     # 0 になってから先は端の点だけ残す
     last_nonzero = max(i for i, (_, t) in enumerate(pts) if t > 1e-6)
@@ -206,16 +269,22 @@ def motor_torque_curve(P, boost_a=None):
     return simplify(pts, 0.004)
 
 
-def shift_rpm(P, curve):
-    """自動変速 (AC のアシストと AI) のシフトアップの回転数 (界磁そのままに直した回転数)。
-    いまのギアのタイヤの力が、次のギアより小さくなる回転数。どの段でもほぼ同じなので 1 速と 2 速で決める"""
-    k = field_ratios(P)
+def shift_rpm(k, curve):
+    """自動変速 (AC のアシストと AI) のシフトアップの回転数 (0 段に直した回転数)。k はギア比の一覧。
+    いまのギアのタイヤの力が、次のギアより小さくなる回転数。段の間隔がそろっていないので、ギアごとに出して
+    いちばん低いものにする (早めに上げても力は少し弱いだけだが、遅れると電圧が足りなくなって力が急に落ちる)。
+    電池の電流で力が決まる所ではどのギアでも力 (出力) が同じで、power.lut の折れ線の誤差で差が出るので、
+    差が 0.2% より小さいときは同じとみなす"""
     if len(k) < 2:
         return 2500.0
-    r = 300.0
-    while r < 2600 and m.interp(curve, r) >= k[1] * m.interp(curve, r * k[1]) - 1e-9:
-        r += 1
-    return r
+    found = []
+    for i in range(len(k) - 1):
+        q = k[i + 1] / k[i]
+        r = 300.0
+        while r < 2600 and m.interp(curve, r) >= q * m.interp(curve, r * q) * (1 - 0.002):
+            r += 1
+        found.append(r)
+    return min(found)
 
 
 def simplify(pts, tol):
@@ -411,21 +480,35 @@ def engine_ini(P, coast_torque):
         ]),
     ], comment=(
         'Electric motor Mitsuba M1048 (24 V) with automatic advance and a variable field, modelled as an engine.\n'
-        'power.lut = full-throttle motor torque x chain efficiency with the full field, at the battery state used by\n'
-        'the AC model (see acBatteryUsed in tools/build_car.py). Battery current limit 10 A (breaker).\n'
-        'The field steps are the gears (drivetrain.ini): rpm here is the rpm of the full-field motor.'))
+        'power.lut = full-throttle motor torque x chain efficiency at field step 0 (not weakened), at the battery state\n'
+        'used by the AC model (see acBatteryUsed in tools/build_car.py). Battery current limit 10 A (breaker).\n'
+        'The gears are 24 V and 48 V (drivetrain.ini): rpm here is the rpm of the motor at 24 V, field step 0.'))
 
 
-def drivetrain_ini(P, up_rpm):
+def drivetrain_ini(P, k, up_rpm):
     ratio = P['drivenTeeth'] / P['driveTeeth']
-    k = field_ratios(P)
+    n24 = len(field_ratios(P))
     # 自動変速: シフトアップは up_rpm。シフトダウンは、シフトアップした直後の回転数より少し下 (行ったり来たりしない)
     step = min(k[i + 1] / k[i] for i in range(len(k) - 1)) if len(k) > 1 else 1.0
     down_rpm = round(up_rpm * step * 0.95, -1)
-    gears = [
-        (';', 'The gears are the steps of the variable field of the motor, switched by the driver (team).'),
-        (';', 'A field weakened to k turns like the full-field motor geared up by k: gear ratio = k.'),
-        (';', f'Gear 1 = full field (no-load {m.MOTOR.nl_rpm * 2 * math.pi / 60 / ratio * P["tireDiameterM"] / 2 * 3.6:.1f} km/h at 24 V). Shift up = weaker field, higher speed.'),
+    ks = m.field_list(sim_params(P))
+    w_nl = (P['maxDuty'] * 24 - m.MOTOR.r_droop * m.MOTOR.i_fric) / (m.MOTOR.ke * ks[0])
+    gears = [(';', f'Gear 1 = battery 24 V (20 cells x 2), field step 0 (no-load {w_nl / ratio * P["tireDiameterM"] / 2 * 3.6:.1f} km/h at 24 V).')]
+    if n24 > 1:
+        gears += [
+            (';', f'Gears 1-{n24} are the steps 0-{n24 - 1} of the variable field of the motor at 24 V.'),
+            (';', 'A field weakened to k x step 0 turns like the step-0 motor geared up by k: gear ratio = k.'),
+            (';', 'The steps come from the team test of 2026-12-01 (no-load speeds with the wheel in the air).'),
+        ]
+    if len(k) > n24:
+        steps48 = ', '.join(str(int(x)) for x in P['gears48Steps'])
+        gears += [
+            (';', f'Gear {n24 + 1}{"-" + str(len(k)) if len(k) > n24 + 1 else ""} = battery switched to 48 V (40 cells in series), field step {steps48} (team).'),
+            (';', 'The team switches between 24 V and 48 V while driving. 48 V is shown as a lower gear ratio:'),
+            (';', 'the same power, but the motor can turn twice as fast. Below about 20 km/h this gear is too weak'),
+            (';', '(the real 48 V car is as strong as 24 V there), so start in gear 1 and shift up to 48 V at speed.'),
+        ]
+    gears += [
         ('COUNT', str(len(k))),
         (';', 'The real car has no reverse; this one is only to get unstuck in AC.'),
         ('GEAR_R', '-1'),
@@ -477,7 +560,7 @@ def drivetrain_ini(P, up_rpm):
             ('LEVEL', '0'),
         ]),
         ('AUTO_SHIFTER', [
-            (';', 'Automatic gearbox (assist): weaken the field when the full field runs out of voltage.'),
+            (';', 'Automatic gearbox (assist): weaken the field when the stronger field runs out of voltage.'),
             ('UP', fmt(up_rpm, 0)),
             ('DOWN', fmt(down_rpm, 0)),
             ('SLIP_THRESHOLD', '1.1'),
@@ -735,8 +818,9 @@ def setup_ini(P):
         pressure('PRESSURE_LR', 'Pressure LR', '0', '4'),
         pressure('PRESSURE_RR', 'Pressure RR', '1', '4'),
         ('FINAL_GEAR_RATIO', [
-            (';', 'Driven sprocket. With the 5 field steps 66T-78T are 2-4 s per lap faster than 60T, and'),
-            (';', '78T can restart on the Dunlop climb with a 30 A controller (Suzuka simulation).'),
+            (';', 'Driven sprocket (drive 20T). With 48 V in gear 2, 56T-64T give about the same lap time;'),
+            (';', '64T and more can restart after a stop on the steepest part of the Dunlop climb'),
+            (';', '(61-69 N with a 30 A controller, 59 N needed).'),
             ('RATIOS', 'final.rto'), ('NAME', 'Final Gear Ratio'), ('POS_X', '0.5'), ('POS_Y', '0'),
             ('HELP', 'HELP_REAR_GEAR'),
         ]),
@@ -754,9 +838,9 @@ def setup_ini(P):
 
 def final_rto(P):
     rows = []
-    for teeth in (60, 66, 72, 78):
+    for teeth in FINAL_TEETH:
         rows.append(f'{P["driveTeeth"]}//{teeth}|{teeth / P["driveTeeth"]:.4f}\n')
-    if P['drivenTeeth'] not in (60, 66, 72, 78):
+    if P['drivenTeeth'] not in FINAL_TEETH:
         rows.insert(0, f'{P["driveTeeth"]}//{P["drivenTeeth"]}|{P["drivenTeeth"] / P["driveTeeth"]:.4f}\n')
     return ''.join(rows)
 
@@ -867,14 +951,19 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
         power_curve.append([str(rpm), f'{rpm * t * 2 * math.pi / 60 / 745.7:.3f}'])
     desc = (
         f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
-        f'モーター ミツバ M1048 (24V、自動進角・可変界磁)。可変界磁の {int(P["fieldSteps"])} 段をギア 1〜{int(P["fieldSteps"])} 速にした '
-        f'(シフトアップで界磁を弱める。トルクの曲線は界磁そのまま)。スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
+        f'モーター ミツバ M1048 (24V、自動進角・可変界磁)。'
+        + (f'1 速 = 電池 24V、2 速 = 48V (どちらも可変界磁は 0 段。48V の 2 速は 20km/h より遅いと本物より力が小さい)。'
+           if int(P['fieldSteps']) == 1 and len(P['gears48Steps']) == 1 else
+           f'ギア 1〜{int(P["fieldSteps"])} 速 = 24V の可変界磁の段、そのあと = 48V。')
+        + f'スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
         f'IRC EC-R 14 インチ、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
         f'ホイールベース {fmt(P["wheelbaseM"])}m、トレッド {fmt(P["frontTrackM"])}m、重心の高さ {fmt(P["cgHeightM"])}m、'
         f'前後の重さ {fmt(P["frontWeight"] * 10)}:{fmt((1 - P["frontWeight"]) * 10)}、最小回転半径 {fmt(P["minTurnRadiusM"])}m、'
         f'サスペンションなし、ブレーキは前 2 輪がディスク・後輪がワイヤー (自転車のもの)。'
-        f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>'
-        f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
+        + (f'電池は単3 40 本 (24V: {int(P["series"])}直列×{int(P["parallel"])}並列、48V: 40直列を走りながら切り替える)、'
+           f'ブレーカーは 12V のモジュールごとに {fmt(P["maxCurrentA"] / P["parallel"])}A。<br>' if P['gears48Steps'] else
+           f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>')
+        + f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
         f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
         '3D モデルはほかの車から借りる (tools/install_car.py)。'
     )
@@ -923,8 +1012,8 @@ def build_car(P, car, out_root, consumption=None):
                       '(two AC wheels 2 cm apart act as one).')
     geo = geometry(P)
     curve = motor_torque_curve(P)
-    up_rpm = shift_rpm(P, curve)
-    k = field_ratios(P)
+    k = all_gears(P, curve)
+    up_rpm = shift_rpm(k, curve)
     down_rpm = round(up_rpm * (min(k[i + 1] / k[i] for i in range(len(k) - 1)) if len(k) > 1 else 1) * 0.95, -1)
     coast = m.MOTOR.ke * m.MOTOR.i_fric / P['chainEff']
     car_dir = os.path.join(out_root, car['id'])
@@ -935,7 +1024,7 @@ def build_car(P, car, out_root, consumption=None):
         'power.lut': lut_text(curve),
         'coast.lut': lut_text([(0, 0), (20, 0), (1780, -coast), (2600, -coast * (2600 - 20) / (1780 - 20))]),
         'throttle.lut': lut_text([(x, x) for x in range(0, 101, 10)], nd=1),
-        'drivetrain.ini': drivetrain_ini(P, up_rpm),
+        'drivetrain.ini': drivetrain_ini(P, k, up_rpm),
         'final.rto': final_rto(P),
         'suspensions.ini': suspensions_ini(P, geo),
         'tyres.ini': tyres_ini(P, geo),
@@ -1000,7 +1089,10 @@ def parse_set(items):
         k, v = item.split('=', 1)
         if k not in P:
             raise SystemExit(f'知らない名前です: {k} (python3 tools/build_car.py --list で一覧)')
-        P[k] = type(P[k])(float(v)) if isinstance(P[k], (int, float)) else v
+        if isinstance(P[k], list):
+            P[k] = [float(x) for x in json.loads(v)]
+        else:
+            P[k] = type(P[k])(float(v)) if isinstance(P[k], (int, float)) else v
     return P
 
 
@@ -1017,7 +1109,8 @@ def main():
         print('| 名前 | 値 | 単位 | 出どころ | 説明 |')
         print('|---|---|---|---|---|')
         for k, _v, unit, src, desc in PARAM_TABLE:
-            print(f'| `{k}` | {fmt(P[k]) if not isinstance(P[k], str) else P[k]} | {unit} | {src} | {desc} |')
+            val = P[k] if isinstance(P[k], str) else ' / '.join(fmt(x, 4) for x in P[k]) if isinstance(P[k], list) else fmt(P[k])
+            print(f'| `{k}` | {val} | {unit} | {src} | {desc} |')
         return 0
 
     if args.check:
