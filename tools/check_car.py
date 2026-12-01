@@ -283,13 +283,21 @@ def check_values(car, rep, P):
     rep.ok(acc.cl == 0, '揚力がない')
 
     # モーター
-    # 可変界磁の段 = ギア (1 速は界磁そのまま。シフトアップで界磁を弱める)
+    # 可変界磁の段 = ギア (1 速は 0 段で弱めない。シフトアップで界磁を弱める)
     k = b.field_ratios(P)
-    rep.ok(len(acc.gears) == int(P['fieldSteps']) and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
-           f'ギア {int(P["fieldSteps"])} 段 = 可変界磁の段 (1 速は界磁そのまま)', ', '.join(f'{x:g}' for x in acc.gears))
-    nl_kmh = m.MOTOR.nl_rpm / acc.gears[-1] / (P['drivenTeeth'] / P['driveTeeth']) * 2 * math.pi / 60 * P['tireDiameterM'] / 2 * 3.6
-    rep.ok(100 <= nl_kmh <= 120, 'いちばん上のギア (界磁をいちばん弱めた段) の無負荷の速さ (24V) が約 110km/h (チームの見立て)',
-           f'{nl_kmh:.1f} km/h')
+    n = int(P['fieldSteps'])
+    rep.ok(len(acc.gears) == n and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
+           f'ギア {n} 段 = 可変界磁の 0〜{n - 1} 段 (1 速は 0 段 = 1)', ', '.join(f'{x:g}' for x in acc.gears))
+    # チームの実験 (2026-12-01、24V、20T→60T、後輪を浮かせて空転、アクセル 100%) の無負荷の速さを、AC のギアで出し直す
+    if P['fieldRatios'] == m.FIELD['v24']:
+        k0 = m.field_list(b.sim_params(P))[0]
+        t = m.FIELD_TEST
+        worst = 0.0
+        for g, (volt, kmh) in zip(acc.gears, t['v24']):
+            w = (P['maxDuty'] * volt - m.MOTOR.r_droop * m.MOTOR.i_fric) / (m.MOTOR.ke * k0 * g)
+            worst = max(worst, abs(w / t['gearRatio'] * t['tireDiameterM'] / 2 * 3.6 / kmh - 1))
+        rep.ok(worst < 0.002, 'ギアごとの無負荷の速さが、チームの実験 (24V・20T→60T) と合う (0.2% 以内)',
+               f'いちばん大きなずれ {worst * 100:.2f}%')
     gb = ini['drivetrain']['GEARBOX']
     rep.ok(float(gb['CHANGE_UP_TIME']) <= 20 and float(gb['CHANGE_DN_TIME']) <= 20 and float(gb['AUTO_CUTOFF_TIME']) == 0
            and float(ini['drivetrain']['AUTO_SHIFTER']['GAS_CUTOFF_TIME']) == 0,
@@ -328,11 +336,10 @@ def check_driving(car, acc, rep, P, quick):
     # 界磁をいちばん弱める最高速のあたりで AC が 1km/h ほど速く出るので、1.5km/h まで合っていればよいとする
     rep.ok(close(v_ac, v_sim, abs_=1.5), '平らな所の全開の速さが鈴鹿シミュと合う (1.5km/h 以内)', f'AC {v_ac:.2f} / シミュ {v_sim:.2f} km/h')
 
-    # 1 周 (全開と控えめ)
-    cruises = [(120, '全開 (10A)'), (61.3, '控えめ (平らな所 61.3km/h)')]
+    # 1 周 (全開と、平らな所の速さを抑えた走り。全開の平らな所は約 57km/h)
+    cruises = [(120, '全開 (10A)'), (50, '控えめ (平らな所 50km/h)')]
     if not quick:
-        # 50km/h だとダンロップの上り (6.8%) で止まる (鈴鹿シミュ)。AC はアイドルのしくみではうように登るので比べない
-        cruises.append((55, 'ゆっくり (平らな所 55km/h)'))
+        cruises.append((45, 'ゆっくり (平らな所 45km/h)'))
     for cruise, name in cruises:
         r = m.ac_simulate(acc, temp_c=20, cruise_kmh=cruise, dt=dt, current_model=sp)
         s = m.simulate(dict(sp, cruiseKmh=cruise, attacks=1))
@@ -348,7 +355,7 @@ def check_driving(car, acc, rep, P, quick):
 
     # ギア (ドリブンの歯数)
     gear_rows = []
-    teeth_list = (60, 66, 72, 78) if not quick else (60, 78)
+    teeth_list = b.FINAL_TEETH if not quick else (b.FINAL_TEETH[0], b.FINAL_TEETH[-1])
     for teeth in teeth_list:
         ratio = teeth / P['driveTeeth']
         r = m.ac_simulate(acc, temp_c=20, final=ratio / acc.gear1, dt=dt)

@@ -8,7 +8,7 @@
   - Assetto Corsa の ini / lut の読み取り
 
 コース・モーター・電池・走行計算は、guri0311/ene1 リポジトリの
-tools/suzuka_sim/suzuka-sim.js（2026-11-30 のブランチ claude/ene1-manual-field。可変界磁 5 段・電圧の計算を式で解く）を Python に書き直したもの。
+tools/suzuka_sim/suzuka-sim.js（2026-12-01 のブランチ ccr-f11b86e6-2r19xw。可変界磁 7 段は実験の値・電圧の計算を式で解く）を Python に書き直したもの。
 値やしくみを変えるときは、まず向こうを直し、こちらを合わせる（向こうが元）。
 
 Assetto Corsa の式（エンジンのトルク・転がり抵抗・空気抵抗・空気の密度・燃料の減り方など）は、
@@ -100,7 +100,7 @@ def grade_at(d):
 #  モーター M1048 (24V 仕様) — メーカーの特性図から (suzuka-sim.js の MOTOR と同じ)
 #   回転数: 無負荷 1780rpm、電流 1A ごとに 9.18rpm 下がる (24V)
 #   効率: 1A で約 55%、2A で約 77%、4A で約 87%、13A 付近で最大 約 91.5%、25A で約 89.5%
-#   可変界磁はドライバーが 5 段で切り替える (チーム)。5 段目は無負荷 約 110km/h (チームの見立て)
+#   可変界磁はドライバーが 0 段 (弱めない) 〜 6 段の 7 段で切り替える (チーム)。段ごとの強さは下の FIELD_TEST
 class _Motor:
     v_ref = 24.0
     nl_rpm = 1780.0
@@ -115,17 +115,45 @@ class _Motor:
 
 MOTOR = _Motor()
 
-# ニッケル水素電池 1 本の開放電圧 [V] (放電した割合 → 電圧)。エネループの放電特性の形に合わせた近似
+# ---------------------------------------------------------------------------
+#  可変界磁の実験 (チーム、2026-12-01。suzuka-sim.js の FIELD_TEST と同じ)
+#   スプロケット 20T → 60T、後輪を浮かせて空転させ (無負荷)、アクセル (ポテンショメータ) 100% で、界磁の段ごとに
+#   電池の電圧と速さを読んだ。段は 0 (弱めない) 〜 6 の 7 段。(電池の電圧 V, 速さ km/h)
+#   走る前の電池の電圧は 24V で 28.6V、48V で 58V
+FIELD_TEST = {
+    'gearRatio': 60 / 20,
+    'tireDiameterM': 0.348,   # 速さはこの外径 (IRC EC-R 14 インチ) で出したとする (何で測ったかは確かめ中)
+    'v24': [(27.05, 47.5), (26.96, 49.9), (26.91, 51.2), (26.86, 53.2), (26.81, 54.3), (26.73, 57.7), (26.63, 63.3)],
+    'v48': [(53.08, 95.4), (52.78, 96.8), (52.44, 100.1), (52.17, 103.2), (51.67, 108.8), (50.89, 116.3), (49.30, 128.4)],
+}
+MAX_DUTY = 0.98   # コントローラーが出せる電圧の割合 (見積もり)
+
+
+def field_from_test(rows):
+    """段ごとの界磁 k (特性図の界磁 = 1 に対する割合)。このモデルで無負荷・全開のとき
+    (逆起電力 = 電池の電圧 x デューティ - 内部の電圧降下 x 摩擦の電流) に、実験と同じ速さになる k"""
+    out = []
+    for volt, kmh in rows:
+        w = kmh / 3.6 / (FIELD_TEST['tireDiameterM'] / 2) * FIELD_TEST['gearRatio']   # モーターの角速度 [rad/s]
+        out.append(round((MAX_DUTY * volt - MOTOR.r_droop * MOTOR.i_fric) / (MOTOR.ke * w), 4))
+    return out
+
+
+# 24V: 0.9033 … 0.6673 (0 段でも特性図より約 11% 速く回る。6 段で 0 段の約 1.35 倍)、48V: 0.8834 … 0.6096
+FIELD = {'v24': field_from_test(FIELD_TEST['v24']), 'v48': field_from_test(FIELD_TEST['v48'])}
+
+# ニッケル水素電池 1 本の開放電圧 [V] (放電した割合 → 電圧)。エネループの放電特性の形に合わせた近似。
+# 最初の点 (満充電) は fullCellV で置き換える
 OCV = [(0, 1.36), (0.05, 1.30), (0.2, 1.27), (0.5, 1.24), (0.8, 1.20), (0.9, 1.16), (0.95, 1.10),
        (1, 1.0), (1.04, 0.8), (1.08, 0.5)]
 
 # 鈴鹿シミュの既定の値 (suzuka-sim.js の DEFAULTS のうち、ここで使うもの)
 SIM_DEFAULTS = {
     'massKg': 70.0, 'crr': 0.003, 'cdA': 0.05, 'airDensity': 1.2,
-    'tireDiameterM': 0.348, 'gearRatio': 60 / 25, 'chainEff': 0.97, 'ctrlEff': 0.97,
-    'motorMaxA': 30.0, 'maxDuty': 0.98, 'fieldMin': 0.442, 'fieldSteps': 5, 'fieldLoss': 0.0,
+    'tireDiameterM': 0.348, 'gearRatio': 60 / 20, 'chainEff': 0.97, 'ctrlEff': 0.97,
+    'motorMaxA': 30.0, 'maxDuty': MAX_DUTY, 'fieldRatios': FIELD['v24'], 'fieldSteps': 7, 'fieldLoss': 0.0,
     'motorDragWhenCoasting': True,
-    'series': 20, 'parallel': 2, 'cellMah': 1900.0, 'cellOhm': 0.020, 'cutoffCellV': 0.95,
+    'series': 20, 'parallel': 2, 'fullCellV': 1.43, 'cellMah': 1900.0, 'cellOhm': 0.020, 'cutoffCellV': 0.95,
     'maxCurrentA': 10.0,
     'breakerA': 10.0, 'breakerHeatS': 26.4, 'breakerCoolS': 30.0, 'breakerResetS': 60.0,
     'boostA': None, 'boostGrade': 0.02, 'boostHeatMax': 0.8,
@@ -145,15 +173,21 @@ class Battery:
         self.r = p['cellOhm'] * p['series'] / p['parallel']
         self.series = p['series']
         self.freeze = p.get('freezeBatteryAt')
+        self.table = [(0, p['fullCellV'])] + OCV[1:]
 
     def ocv(self, used_ah):
         frac = used_ah / self.cap_ah if self.freeze is None else self.freeze
-        return self.series * interp(OCV, min(1.08, frac))
+        return self.series * interp(self.table, min(1.08, frac))
+
+
+def field_list(p):
+    """使う界磁の段 (0 段から fieldSteps 段ぶん)"""
+    return list(p['fieldRatios'][:max(1, int(round(p['fieldSteps'])))])
 
 
 def drive(f_want, v, used_ah, bat, p, cap_a):
     """欲しいタイヤの力 f_want [N]、速さ v [m/s] のときの、実際の力・電池の電流・モーター電流・界磁。
-    suzuka-sim.js の drive() と同じ。界磁の段 k (1 = 特性図のまま) は、いちばん大きな力が出るものを選ぶ
+    suzuka-sim.js の drive() と同じ。界磁の段 k (特性図の界磁 = 1 に対する割合) は、いちばん大きな力が出るものを選ぶ
     (ドライバーがすぐに切り替える)。欲しい力が出るなら、いちばん強い界磁のままにする。
     モーター電流は「欲しい電流」「電池の電流の上限」「電圧の上限」のいちばん小さいもの。電池の電圧は電流で
     下がるので、上限は電池の式と合わせて式で解く"""
@@ -165,12 +199,11 @@ def drive(f_want, v, used_ah, bat, p, cap_a):
     eta = p['ctrlEff']
     to_torque = rw / (p['gearRatio'] * p['chainEff'])
     ib_cap = min(cap_a, max(0.0, (ocv - v_cut) / R))
-    best = {'force': 0.0, 'ib': 0.0, 'vb': ocv, 'im': 0.0, 'k': 1.0}
-    n = max(1, int(round(p['fieldSteps'])))
-    for s in range(n):
-        k = 1.0 if n == 1 else 1 - (1 - p['fieldMin']) * s / (n - 1)
+    ks = field_list(p)
+    best = {'force': 0.0, 'ib': 0.0, 'vb': ocv, 'im': 0.0, 'k': ks[0], 'step': 0}
+    for s, k in enumerate(ks):
         ke = MOTOR.ke * k
-        rc = MOTOR.r_copper * (1 + p['fieldLoss'] * (1 - k))
+        rc = MOTOR.r_copper * (1 + p['fieldLoss'] * (1 - k / ks[0]))
         # 無負荷の損失 (おもに鉄損) は界磁が弱いほど小さい: 引きずりのトルクも k 倍 (摩擦の電流は変わらない。見積もり)
         i_f = MOTOR.i_fric
         e = ke * w
@@ -192,7 +225,7 @@ def drive(f_want, v, used_ah, bat, p, cap_a):
         vb = ocv - ib * R
         force = ke * (im - i_f) / to_torque if im > i_f else 0.0
         if force > best['force'] + 1e-6:
-            best = {'force': force, 'ib': ib, 'vb': vb, 'im': im, 'k': k}
+            best = {'force': force, 'ib': ib, 'vb': vb, 'im': im, 'k': k, 'step': s}
         if force >= f_want - 1e-6:
             break
     return best
