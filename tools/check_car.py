@@ -296,9 +296,10 @@ def check_values(car, rep, P):
     # モーター
     # 可変界磁の段 = ギア (1 速は 0 段で弱めない。シフトアップで界磁を弱める)。そのあとのギアは 48V に切り替えたときの段
     k = b.field_ratios(P)
-    n = int(P['fieldSteps'])
+    n = len(b.field_ratios(P))
     rep.ok(len(acc.gears) >= n and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears, k)),
-           f'ギア 1〜{n} 速 = 24V の可変界磁の 0〜{n - 1} 段 (1 速は 0 段 = 1)', ', '.join(f'{x:g}' for x in acc.gears[:n]))
+           '1 速 = 24V (可変界磁は自動)' if n == 1 else f'ギア 1〜{n} 速 = 24V の可変界磁の 0〜{n - 1} 段 (1 速は 0 段 = 1)',
+           ', '.join(f'{x:g}' for x in acc.gears[:n]))
     k48 = b.gears_48v(P, acc.power)
     rep.ok(len(acc.gears) == n + len(k48) and all(close(x, y, abs_=1e-4) for x, y in zip(acc.gears[n:], k48))
            and all(acc.gears[i + 1] < acc.gears[i] for i in range(len(acc.gears) - 1)),
@@ -345,9 +346,9 @@ def check_driving(car, acc, rep, P, quick):
     dt = 0.02
     rows = []
     # 48V のギアがあるときは、1 周のタイムの比べを 2% までにする: AC はトルクの曲線を 1 つしか持てないので、48V を
-    # 「界磁をさらに弱めたギア」で表すと、40〜60km/h で本物の 48V より力が数 % 小さくなる (モーターの電流が多いぶん
-    # 銅損が大きく出る)。24V だけの比べは 1% のまま
-    lap_tol = 0.02 if len(acc.gears) > int(P['fieldSteps']) else 0.01
+    # 「界磁をさらに弱めたギア」で表すと、本物の 48V より力が少し小さくなる (モーターの電流が多いぶん銅損が大きく出る)。
+    # 可変界磁を自動にした今の車では、60T で 0.7%、72T で 1.6% ほど。24V だけの比べは 1% のまま
+    lap_tol = 0.02 if len(acc.gears) > len(b.field_ratios(P)) else 0.01
 
     # 平らな所の最高速
     v_ac = m.ac_top_speed_flat(acc, temp_c=20)
@@ -374,7 +375,7 @@ def check_driving(car, acc, rep, P, quick):
                    f'{lap["fuelL"] * P["batteryGaugeMahPerL"]:.0f} / {sl["mAh"]:.0f} mAh')
 
     # 24V だけ (ギア 1〜7 速。48V に切り替えない)
-    n24 = int(P['fieldSteps'])
+    n24 = len(b.field_ratios(P))
     if len(acc.gears) > n24:
         sp24 = dict(sp, switch48=None)
         v_ac = m.ac_top_speed_flat(acc, temp_c=20, max_gear=n24)
