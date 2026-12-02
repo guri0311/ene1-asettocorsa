@@ -110,6 +110,16 @@ python3 tools/install_car.py --donor abarth500
 3. **気温は 20°C** にする（[理由](#走らせるときのこと)）
 4. **1 速が 24V、2 速が 48V**。走り出す前にシフトアップを 1 回押して 1 速に入れる（自動変速にしていれば自動で入る）。切り替え方は[下](#24v-と-48v1-速と-2-速)
 
+### スタートはゴールラインの上から（CSP が要る）
+
+大会の計測は「ゴールラインからゴールラインまで」で、止まった状態から走り出す。これに合わせて、**Ene-1 KV-40 で走るときだけ**、車をゴールラインのすぐ手前（前の端がラインの 0.2m 手前）に移す。走り出してすぐラインを越えるので、そこから AC の 1 周の計測が始まる。
+
+- 入れるスクリプト（`install_windows.bat`・`install_car.py`）が、鈴鹿のコース MOD（既定は `rt_suzuka`。ほかのコースなら `-Track フォルダ名` / `--track フォルダ名`）に、CSP のコースのスクリプト（[`track/ene1_start_on_line.lua`](track/ene1_start_on_line.lua)）を入れる。要らないなら `-NoTrack` / `--no-track`
+- 車を移すのは、セッションが始まったときと、ピットのボックスに戻ったとき（Esc → ピットに戻る、やり直し）。ほかの車のときは何もしない
+- Custom Shaders Patch（CSP）が入っていないと動かない（そのときは、ふつうの出発位置から走る）
+- コースの `data\surfaces.ini` を 2 か所変える: コースのスクリプトに車を動かすのを許す（`[_SCRIPTING_PHYSICS]` の `ALLOW_TRACK_SCRIPTS=1`）のと、CSP の物理の拡張を入れる（`[SURFACE_0]` の `WAV_PITCH=extended-0`）。もとのファイルは `surfaces.ini.ene1_backup` に残し、`-Remove` / `--remove` でもとに戻す。`surfaces.ini` を変えるので、オンラインのサーバーではコースが違うと言われる（1 人で走るとき用）
+- ゴールラインの位置は、コースの AI のライン（`fast_lane`）の始まりとする。ふつうはスタート・ゴールラインと同じだが、ずれているコースもある（まだ AC の中で確かめていない）
+
 ### スクリプトを使わずに手で入れる場合
 
 1. このリポジトリの `content/cars/ene1_kv40` を AC の `content/cars/`（Windows なら `assettocorsa\content\cars\`）にコピーする
@@ -420,6 +430,7 @@ tools/ene1model.py            鈴鹿サーキットのコース・モーター�
 tools/check_car.py            データを確かめる (ファイルの形・値・鈴鹿シミュとの比べ)
 tools/install_car.py          AC に入れる (3D モデルは model/、音などはほかの車から借りる。Ubuntu・Windows)
 tools/install_car.ps1         AC に入れる (install_car.py と同じことをする PowerShell 版。Windows で Python なし)
+track/ene1_start_on_line.lua  スタートをゴールラインの上からにするコースのスクリプト (CSP。入れるスクリプトが鈴鹿のコースに入れる)
 install_windows.bat           Windows で install_car.ps1 を動かす (ダブルクリック)
 tools/test_install.py         入れるスクリプト (Python 版・PowerShell 版) を作りものの AC のフォルダで確かめる
 .github/workflows/check.yml   push と PR のたびに上の確認を回す

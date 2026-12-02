@@ -12,6 +12,7 @@ Python 版と PowerShell 版は同じ動きをするので、同じ確認を通�
 import argparse
 import struct
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ PS_ARGS = {
     '--ac': '-AC', '--donor': '-Donor', '--sound-donor': '-SoundDonor', '--dry-run': '-DryRun',
     '--list-donors': '-ListDonors', '--remove': '-Remove', '--no-sound': '-NoSound',
     '--skin-from-donor': '-SkinFromDonor', '--donor-model': '-DonorModel',
+    '--track': '-Track', '--no-track': '-NoTrack',
 }
 
 
@@ -176,6 +178,45 @@ def main():
               'ほかの人の同じ名前の車は上書きしない')
         code, out = run(ac, '--remove')
         check(os.path.exists(d), 'ほかの人の同じ名前の車は消さない')
+
+        shutil.rmtree(d)                # ほかの人の同じ名前の車 (上の確認で置いたもの) を片づける
+        # スタートをゴールラインの上からにするコースのスクリプト (鈴鹿のコース MOD の作りもの。CRLF の surfaces.ini)
+        trk = os.path.join(ac, 'content', 'tracks', 'rt_suzuka')
+        surf = os.path.join(trk, 'data', 'surfaces.ini')
+        surf_orig = (b'[SURFACE_0]\r\nKEY=ROAD\r\nWAV=\r\nWAV_PITCH=0\r\n\r\n'
+                     b'[SURFACE_1]\r\nKEY=GRASS\r\nWAV_PITCH=0\r\n; \xe9\x88\xb4\xe9\xb9\xbf \x93\xfa')
+        os.makedirs(os.path.dirname(surf), exist_ok=True)
+        with open(surf, 'wb') as f:
+            f.write(surf_orig)
+        cfg = os.path.join(trk, 'extension', 'ext_config.ini')
+        touch(cfg, '[LIGHTING]\nLIT_MULT=1\n')
+        for _ in range(2):              # 2 回入れても 1 つだけ
+            code, out = run(ac, '--donor', 'abarth500')
+        s_new = open(surf, 'rb').read()
+        check(code == 0 and s_new.count(b'[_SCRIPTING_PHYSICS]') == 1 and b'ALLOW_TRACK_SCRIPTS=1' in s_new,
+              'コースの surfaces.ini でスクリプトを許す (2 回入れても 1 つ)')
+        check(b'[SURFACE_0]\r\nKEY=ROAD\r\nWAV=\r\nWAV_PITCH=extended-0\r\n' in s_new
+              and b'KEY=GRASS\r\nWAV_PITCH=0\r\n' in s_new and b'\x93\xfa' in s_new,
+              'SURFACE_0 だけ CSP の物理の拡張にし、ほかの行と文字はそのまま')
+        check(open(surf + '.ene1_backup', 'rb').read() == surf_orig, 'もとの surfaces.ini を残す')
+        c = open(cfg).read()
+        check(c.startswith('[LIGHTING]\nLIT_MULT=1\n') and c.count('[SCRIPT_901]') == 1
+              and 'SCRIPT = ene1_start_on_line.lua' in c, 'ext_config.ini にスクリプトを足す (もとの中身は残す)')
+        check(os.path.exists(os.path.join(trk, 'extension', 'ene1_start_on_line.lua')), 'コースにスクリプトを入れる')
+        code, out = run(ac, '--remove')
+        check(open(surf, 'rb').read() == surf_orig and not os.path.exists(surf + '.ene1_backup')
+              and open(cfg).read() == '[LIGHTING]\nLIT_MULT=1\n'
+              and not os.path.exists(os.path.join(trk, 'extension', 'ene1_start_on_line.lua')),
+              '消すとコースをもとに戻す')
+        os.remove(cfg)
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and open(surf, 'rb').read() == surf_orig, '--no-track ならコースは変えない')
+        code, out = run(ac, '--donor', 'abarth500')
+        code, out = run(ac, '--remove')
+        check(not os.path.exists(os.path.join(trk, 'extension')), '入れたときに作ったフォルダは消す')
+        code, out = run(ac, '--donor', 'abarth500', '--track', 'no_such_track')
+        check(code == 0 and 'no_such_track' in out, 'コースがなければ知らせて、車は入れる')
+        run(ac, '--remove')
 
         code, out = run(ac, '--donor', 'nothing')
         check(code != 0, 'ない車を指定するとエラー')
