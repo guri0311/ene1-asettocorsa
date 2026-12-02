@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Ene-1 の車を Assetto Corsa に入れる (3D モデルと音は、持っているほかの車から借りる)
+"""Ene-1 の車を Assetto Corsa に入れる (3D モデルは model/ のもの、音などは持っているほかの車から借りる)
 
 使い方:
   python3 tools/install_car.py --donor abarth500
       AC のフォルダを探し、content/cars/ に ene1_kv40 を入れる。
-      3D モデル・当たり判定・ドライバーの姿勢・影・音は abarth500 (Abarth 500) から借りる
+      3D モデルは model/ene1_kv40.kn5 (チームのカウルから作ったもの)。当たり判定・ドライバーの姿勢・影・音は
+      abarth500 (Abarth 500) から借りる (ドライバーは屋根から出るので地面の下に沈める)
   python3 tools/install_car.py --donor gokart_ev --sound-donor abarth500
       3D モデルと音を別の車から借りる
   python3 tools/install_car.py --ac "/path/to/assettocorsa" --donor abarth500
@@ -13,6 +14,7 @@
       借りられる車の一覧
   python3 tools/install_car.py --remove
       入れた Ene-1 の車を消す (このスクリプトで入れたものだけ)
+  --donor-model を付けると、3D モデルも借りる車のものにする (前のやり方)
   --dry-run を付けると、何をするかだけ表示してファイルは変えない
 
 借りた車のファイルは、読むだけで変えない。借りたファイルはこのリポジトリには入れない
@@ -28,6 +30,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_CARS = os.path.join(ROOT, 'content', 'cars')
+# チームのカウル (STEP) から作った 3D モデル。あれば借りた車のモデルの代わりに使う
+MODEL_DIR = os.path.join(ROOT, 'model')
 OUR_CARS = ['ene1_kv40']
 # 前に入れていた車 (4 輪の ene1_kv40_4w。チームの車が 3 輪と分かったのでやめた)。--remove で消せる
 LEGACY_CARS = ['ene1_kv40_4w']
@@ -148,6 +152,13 @@ class Plan:
             with open(dst, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(text)
 
+    def write_bytes(self, dst, data):
+        self.done.append(f'書く {dst}')
+        if not self.dry:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, 'wb') as f:
+                f.write(data)
+
     def remove(self, path):
         self.done.append(f'消す {path}')
         if not self.dry:
@@ -155,6 +166,39 @@ class Plan:
                 shutil.rmtree(path)
             elif os.path.exists(path):
                 os.remove(path)
+
+
+def hide_driver_knh(data, drop=3.0):
+    """driver_base_pos.knh のドライバー全体 (DRIVER:DRIVER) を drop m 下げる (地面の下に沈めて見えなくする)。
+    knh は「名前・4x4 の行列 (平行移動は 13〜15 番目)・子の数・子」のくり返し。読めなければ None"""
+    import struct
+    out = bytearray(data)
+    pos = [0]
+    found = [False]
+
+    def entry():
+        p = pos[0]
+        n = struct.unpack_from('<i', data, p)[0]
+        if n < 0 or p + 4 + n + 68 > len(data):
+            raise ValueError('bad knh')
+        name = data[p + 4:p + 4 + n].decode('latin-1')
+        m = p + 4 + n
+        count = struct.unpack_from('<i', data, m + 64)[0]
+        pos[0] = m + 68
+        if name == 'DRIVER:DRIVER' and not found[0]:
+            y = struct.unpack_from('<f', data, m + 13 * 4)[0]
+            struct.pack_into('<f', out, m + 13 * 4, y - drop)
+            found[0] = True
+        for _ in range(count):
+            entry()
+
+    try:
+        entry()
+    except (ValueError, struct.error, RecursionError):
+        return None
+    if pos[0] != len(data) or not found[0]:
+        return None
+    return bytes(out)
 
 
 def sound_guids(ac, sound_dir, sound_id, car_id):
@@ -191,6 +235,8 @@ def install(args, ac):
     kn5 = main_kn5(donor)
     if not kn5:
         raise SystemExit(f'{donor} に 3D モデル (.kn5) がありません')
+    own = {c: os.path.join(MODEL_DIR, f'{c}.kn5') for c in args.car}
+    own = {c: f for c, f in own.items() if os.path.exists(f) and not args.donor_model}
 
     plan = Plan(args.dry_run)
     for car_id in args.car:
@@ -214,18 +260,27 @@ def install(args, ac):
         plan.copytree(os.path.join(src, 'ui'), os.path.join(dst, 'ui'))
         plan.copytree(os.path.join(src, 'skins'), os.path.join(dst, 'skins'))
         # 2. 3D モデル (名前を車の名前にする。data/lods.ini がこの名前を読む)
-        plan.copy(os.path.join(donor, kn5), os.path.join(dst, f'{car_id}.kn5'))
+        #    model/ にチームのモデルがあればそれを使う (当たり判定・影は借りる)
+        plan.copy(own.get(car_id, os.path.join(donor, kn5)), os.path.join(dst, f'{car_id}.kn5'))
         for f in ('collider.kn5', 'body_shadow.png', 'tyre_0_shadow.png', 'tyre_1_shadow.png',
                   'tyre_2_shadow.png', 'tyre_3_shadow.png'):
             if os.path.exists(os.path.join(donor, f)):
                 plan.copy(os.path.join(donor, f), os.path.join(dst, f))
-        if os.path.isdir(os.path.join(donor, 'texture')):
+        if car_id not in own and os.path.isdir(os.path.join(donor, 'texture')):
             plan.copytree(os.path.join(donor, 'texture'), os.path.join(dst, 'texture'))
         # 3. ドライバー (姿勢とハンドルの動き)。なければドライバーなし
         knh = os.path.join(donor, 'driver_base_pos.knh')
         steer = os.path.join(donor, 'animations', 'steer.ksanim')
         if os.path.exists(knh) and os.path.exists(steer):
-            plan.copy(knh, os.path.join(dst, 'driver_base_pos.knh'))
+            hidden = hide_driver_knh(open(knh, 'rb').read()) if car_id in own else None
+            if hidden:
+                # チームのモデルは寝た姿勢で車体が低く、借りた車の座ったドライバーが屋根から出るので、地面の下に沈める。
+                # (driver3d.ini を消してドライバーなしにすると、AC が DriverModel::setVisible で落ちる)
+                plan.write_bytes(os.path.join(dst, 'driver_base_pos.knh'), hidden)
+            else:
+                if car_id in own:
+                    print(f'注意: {os.path.basename(donor)} の driver_base_pos.knh を読めないので、ドライバーはそのまま (屋根から出て見える)')
+                plan.copy(knh, os.path.join(dst, 'driver_base_pos.knh'))
             plan.copytree(os.path.join(donor, 'animations'), os.path.join(dst, 'animations'))
         else:
             plan.remove(os.path.join(dst, 'data', 'driver3d.ini'))
@@ -261,7 +316,8 @@ def install(args, ac):
     if args.dry_run:
         print('(--dry-run なので、ファイルは変えていません)')
     else:
-        print(f'入れました: {", ".join(args.car)}  (3D モデル: {os.path.basename(donor)}/{kn5}、'
+        model = 'model/' + os.path.basename(next(iter(own.values()))) if own else f'{os.path.basename(donor)}/{kn5}'
+        print(f'入れました: {", ".join(args.car)}  (3D モデル: {model}、'
               f'音: {os.path.basename(sound) if sound else "なし"})')
         print('Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
               'ギアは 1 速だけなので、走り出す前にシフトアップを 1 回押して 1 速に入れてください。')
@@ -292,6 +348,7 @@ def main():
     ap.add_argument('--donor', help='3D モデルを借りる車のフォルダ名 (例 abarth500)')
     ap.add_argument('--sound-donor', help='音を借りる車のフォルダ名 (省略すると --donor と同じ)')
     ap.add_argument('--car', action='append', choices=OUR_CARS, help='入れる車 (省略するとすべて)')
+    ap.add_argument('--donor-model', action='store_true', help='model/ のチームの 3D モデルを使わず、借りる車のモデルを使う')
     ap.add_argument('--skin-from-donor', action='store_true', help='借りる車の最初のスキンの絵 (テクスチャ) もコピーする')
     ap.add_argument('--no-sound', action='store_true', help='音を入れない (AC が動かないことがある。CM の Replace sound で後から入れる)')
     ap.add_argument('--list-donors', action='store_true', help='借りられる車の一覧')

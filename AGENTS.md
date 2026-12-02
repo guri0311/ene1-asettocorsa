@@ -25,7 +25,10 @@ Ene-1 KV-40 の車を Assetto Corsa（AC）で走らせる car mod（物理デ�
 
 ## リポジトリに入れてはいけないもの
 
-- AC やほかの MOD の車のファイル（`.kn5`、`.bank`、`.knh`、`.ksanim`、`data.acd`、借りた車のスキン）。配ってはいけない。`tools/install_car.py` は自分の PC の中でだけコピーする（`.gitignore` 済み）
+`model/` の 3D モデル（`ene1_kv40.kn5`・`.blend`）は、チームのカウルの CAD から作った自分たちのもので、チームの許可を得て入れている（2026-12-02）。
+
+
+- AC やほかの MOD の車のファイル（`model/` 以外の `.kn5`、`.bank`、`.knh`、`.ksanim`、`data.acd`、借りた車のスキン）。配ってはいけない。`tools/install_car.py` は自分の PC の中でだけコピーする（`.gitignore` 済み）
 - 大会の規則書の PDF、車の写真、チーム名・ドライバー名・メールアドレスなどの個人の情報
 
 ## マージ

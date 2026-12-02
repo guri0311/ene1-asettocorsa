@@ -386,7 +386,7 @@ def car_ini(P, car, geo, consumption):
         ('HEADER', [('VERSION', '1')]),
         ('INFO', [('SCREEN_NAME', car['screen']), ('SHORT_NAME', car['short'])]),
         ('BASIC', [
-            (';', 'The 3D model is borrowed from another car (tools/install_car.py); its origin is put on the ground.'),
+            (';', '3D model: model/ene1_kv40.kn5 (or one borrowed from another car), copied by tools/install_car.py; its origin is on the ground.'),
             ('GRAPHICS_OFFSET', vec(0, -h, 0)),
             ('GRAPHICS_PITCH_ROTATION', '0'),
             (';', f'Total mass with the driver, kg. Body {fmt(geo["body"], 2)} kg + unsprung masses.'),
@@ -887,7 +887,7 @@ def lods_ini(car):
     return ini_text([
         ('COCKPIT_HR', [('DISTANCE_SWITCH', '6')]),
         ('LOD_0', [
-            (';', 'Borrowed 3D model, copied and renamed by tools/install_car.py.'),
+            (';', '3D model copied by tools/install_car.py (model/ene1_kv40.kn5 or a borrowed one).'),
             ('FILE', f'{car["id"]}.kn5'), ('IN', '0'), ('OUT', '2000'),
         ]),
     ])
