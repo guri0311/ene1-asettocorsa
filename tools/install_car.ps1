@@ -30,6 +30,8 @@ param(
     [string]$Donor,
     # 音を借りる車のフォルダ名 (省略すると -Donor と同じ)
     [string]$SoundDonor,
+    # model\ のチームの 3D モデルを使わず、借りる車のモデルを使う
+    [switch]$DonorModel,
     # 借りる車の最初のスキンの絵 (テクスチャ) もコピーする
     [switch]$SkinFromDonor,
     # 音を入れない (AC が動かないことがある。CM の Replace sound で後から入れる)
@@ -48,6 +50,8 @@ if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = New-Object Syst
 
 $Root = Split-Path -Parent $PSScriptRoot
 $SrcCars = Join-Path (Join-Path $Root 'content') 'cars'
+# チームのカウル (STEP) から作った 3D モデル。あれば借りた車のモデルの代わりに使う
+$ModelDir = Join-Path $Root 'model'
 $OurCars = @('ene1_kv40')
 # 前に入れていた車 (4 輪の ene1_kv40_4w。チームの車が 3 輪と分かったのでやめた)。-Remove で消せる
 $LegacyCars = @('ene1_kv40_4w')
@@ -171,6 +175,47 @@ function Plan-Write([string]$Dst, [string]$Text) {
     }
 }
 
+function Plan-WriteBytes([string]$Dst, [byte[]]$Data) {
+    $script:Done.Add("書く $Dst")
+    if (-not $DryRun) {
+        $parent = Split-Path -Parent $Dst
+        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+        [System.IO.File]::WriteAllBytes($Dst, $Data)
+    }
+}
+
+function Hide-DriverKnh([byte[]]$Data, [double]$Drop) {
+    # driver_base_pos.knh のドライバー全体 (DRIVER:DRIVER) を $Drop m 下げる (地面の下に沈めて見えなくする)。
+    # knh は「名前・4x4 の行列 (平行移動は 13〜15 番目)・子の数・子」のくり返し。読めなければ $null
+    $out = [byte[]]$Data.Clone()
+    $script:KnhPos = 0
+    $script:KnhFound = $false
+    try {
+        Read-KnhEntry $Data $out $Drop
+    } catch {
+        return $null
+    }
+    if ($script:KnhPos -ne $Data.Length -or -not $script:KnhFound) { return $null }
+    return ,$out
+}
+
+function Read-KnhEntry([byte[]]$Data, [byte[]]$Out, [double]$Drop) {
+    $p = $script:KnhPos
+    $n = [System.BitConverter]::ToInt32($Data, $p)
+    if ($n -lt 0 -or ($p + 4 + $n + 68) -gt $Data.Length) { throw 'bad knh' }
+    $name = [System.Text.Encoding]::GetEncoding(28591).GetString($Data, $p + 4, $n)
+    $m = $p + 4 + $n
+    $count = [System.BitConverter]::ToInt32($Data, $m + 64)
+    $script:KnhPos = $m + 68
+    if ($name -eq 'DRIVER:DRIVER' -and -not $script:KnhFound) {
+        $y = [System.BitConverter]::ToSingle($Data, $m + 52)
+        $b = [System.BitConverter]::GetBytes([single]($y - $Drop))
+        [System.Array]::Copy($b, 0, $Out, $m + 52, 4)
+        $script:KnhFound = $true
+    }
+    for ($i = 0; $i -lt $count; $i++) { Read-KnhEntry $Data $Out $Drop }
+}
+
 function Plan-Remove([string]$Path) {
     $script:Done.Add("消す $Path")
     if (-not $DryRun -and (Test-Path -LiteralPath $Path)) { Remove-Item -LiteralPath $Path -Recurse -Force }
@@ -226,6 +271,7 @@ function Install-Cars([string]$AcDir) {
     if (-not $soundDir -and -not $NoSound) { Fail "音を借りる車 $soundId が $carsDir にありません" }
     $kn5 = Get-MainKn5 $donorDir
     if (-not $kn5) { Fail "$donorDir に 3D モデル (.kn5) がありません" }
+    $ownModel = $null
 
     foreach ($carId in $OurCars) {
         $src = Join-Path $SrcCars $carId
@@ -249,18 +295,35 @@ function Install-Cars([string]$AcDir) {
         Plan-CopyTree (Join-Path $src 'ui') (Join-Path $dst 'ui')
         Plan-CopyTree (Join-Path $src 'skins') (Join-Path $dst 'skins')
         # 2. 3D モデル (名前を車の名前にする。data\lods.ini がこの名前を読む)
-        Plan-Copy (Join-Path $donorDir $kn5) (Join-Path $dst ($carId + '.kn5'))
+        #    model\ にチームのモデルがあればそれを使う (当たり判定・影は借りる)
+        $own = Join-Path $ModelDir ($carId + '.kn5')
+        $useOwn = (-not $DonorModel) -and (Test-Path -LiteralPath $own)
+        if ($useOwn) {
+            Plan-Copy $own (Join-Path $dst ($carId + '.kn5'))
+            $ownModel = 'model\' + $carId + '.kn5'
+        } else {
+            Plan-Copy (Join-Path $donorDir $kn5) (Join-Path $dst ($carId + '.kn5'))
+        }
         foreach ($f in @('collider.kn5', 'body_shadow.png', 'tyre_0_shadow.png', 'tyre_1_shadow.png', 'tyre_2_shadow.png', 'tyre_3_shadow.png')) {
             $p = Join-Path $donorDir $f
             if (Test-Path -LiteralPath $p) { Plan-Copy $p (Join-Path $dst $f) }
         }
         $tex = Join-Path $donorDir 'texture'
-        if (Test-Path -LiteralPath $tex -PathType Container) { Plan-CopyTree $tex (Join-Path $dst 'texture') }
+        if ((-not $useOwn) -and (Test-Path -LiteralPath $tex -PathType Container)) { Plan-CopyTree $tex (Join-Path $dst 'texture') }
         # 3. ドライバー (姿勢とハンドルの動き)。なければドライバーなし
         $knh = Join-Path $donorDir 'driver_base_pos.knh'
         $steer = Join-Many $donorDir @('animations', 'steer.ksanim')
         if ((Test-Path -LiteralPath $knh) -and (Test-Path -LiteralPath $steer)) {
-            Plan-Copy $knh (Join-Path $dst 'driver_base_pos.knh')
+            $hidden = $null
+            if ($useOwn) { $hidden = Hide-DriverKnh ([System.IO.File]::ReadAllBytes($knh)) 3.0 }
+            if ($hidden) {
+                # チームのモデルは寝た姿勢で車体が低く、借りた車の座ったドライバーが屋根から出るので、地面の下に沈める。
+                # (driver3d.ini を消してドライバーなしにすると、AC が DriverModel::setVisible で落ちる)
+                Plan-WriteBytes (Join-Path $dst 'driver_base_pos.knh') $hidden
+            } else {
+                if ($useOwn) { Say ('注意: ' + (Split-Path -Leaf $donorDir) + ' の driver_base_pos.knh を読めないので、ドライバーはそのまま (屋根から出て見える)') }
+                Plan-Copy $knh (Join-Path $dst 'driver_base_pos.knh')
+            }
             Plan-CopyTree (Join-Path $donorDir 'animations') (Join-Path $dst 'animations')
         } else {
             Plan-Remove (Join-Many $dst @('data', 'driver3d.ini'))
@@ -305,8 +368,10 @@ function Install-Cars([string]$AcDir) {
         Say '(-DryRun なので、ファイルは変えていません)'
     } else {
         $soundName = 'なし'
+        $modelName = (Split-Path -Leaf $donorDir) + '\' + $kn5
+        if ($ownModel) { $modelName = $ownModel }
         if ($soundDir -and -not $NoSound) { $soundName = Split-Path -Leaf $soundDir }
-        Say ('入れました: ' + ($OurCars -join ', ') + '  (3D モデル: ' + (Split-Path -Leaf $donorDir) + '\' + $kn5 + '、音: ' + $soundName + ')')
+        Say ('入れました: ' + ($OurCars -join ', ') + '  (3D モデル: ' + $modelName + '、音: ' + $soundName + ')')
         Say 'Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
         Say 'ギアは 1 速だけなので、走り出す前にシフトアップを 1 回押して 1 速に入れてください。'
     }

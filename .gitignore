@@ -5,6 +5,8 @@ __pycache__/
 # AC のほかの車から借りるファイル (配ってはいけないので、リポジトリには入れない。
 # tools/install_car.py が自分の PC の AC のフォルダの中でだけコピーする)
 *.kn5
+# ただし model/ はチームのカウルから作った自分たちの 3D モデルなので入れる
+!model/*.kn5
 *.knh
 *.ksanim
 *.bank

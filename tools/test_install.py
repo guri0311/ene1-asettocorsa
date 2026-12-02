@@ -10,6 +10,7 @@ Python 版と PowerShell 版は同じ動きをするので、同じ確認を通�
 """
 
 import argparse
+import struct
 import os
 import subprocess
 import sys
@@ -25,7 +26,7 @@ INSTALLER = 'python'
 PS_ARGS = {
     '--ac': '-AC', '--donor': '-Donor', '--sound-donor': '-SoundDonor', '--dry-run': '-DryRun',
     '--list-donors': '-ListDonors', '--remove': '-Remove', '--no-sound': '-NoSound',
-    '--skin-from-donor': '-SkinFromDonor',
+    '--skin-from-donor': '-SkinFromDonor', '--donor-model': '-DonorModel',
 }
 
 
@@ -102,6 +103,16 @@ def main():
             touch(os.path.join(mod, f), 'mod ' + f)
         touch(os.path.join(mod, 'sfx', 'GUIDs.txt'),
               '{a} event:/cars/modcar/engine_ext\n{b} bank:/modcar\n{c} bus:/\n{d} bank:/common\n')
+        # ドライバーの姿勢 (knh): 名前・4x4 の行列・子の数 のくり返し。DRIVER:DRIVER を下げられるか確かめる
+        def knh_entry(name, y, children=()):
+            m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, y, 0, 1]
+            b = name.encode()
+            return struct.pack('<i', len(b)) + b + struct.pack('<16f', *m) + struct.pack('<i', len(children)) + b''.join(children)
+        knh = knh_entry('SCENE_ROOT', 0, [knh_entry('DRIVER:DRIVER', 0.25, [knh_entry('DRIVER:RIG_Hips', 0.1)])])
+        with open(os.path.join(k, 'driver_base_pos.knh'), 'wb') as f:
+            f.write(knh)
+        touch(os.path.join(k, 'texture', 'tex.dds'), 'kunos texture')
+        own_kn5 = open(os.path.join(ROOT, 'model', f'{cid}.kn5'), 'rb').read()
         before = snapshot(k)
 
         code, out = run(ac, '--list-donors')
@@ -112,8 +123,13 @@ def main():
 
         code, out = run(ac, '--donor', 'abarth500')
         check(code == 0, '入れる (Kunos の車から借りる)')
-        check(open(os.path.join(d, f'{cid}.kn5')).read() == 'kunos abarth500.kn5', '3D モデル (LOD のいちばん近いもの) を車の名前で')
-        check(os.path.exists(os.path.join(d, 'collider.kn5')), '当たり判定')
+        check(open(os.path.join(d, f'{cid}.kn5'), 'rb').read() == own_kn5, '3D モデルは model/ のチームのもの')
+        check(not os.path.exists(os.path.join(d, 'texture')), 'チームのモデルでは借りた車の texture を持ってこない')
+        check(open(os.path.join(d, 'collider.kn5')).read() == 'kunos collider.kn5', '当たり判定は借りる')
+        got = open(os.path.join(d, 'driver_base_pos.knh'), 'rb').read()
+        check(len(got) == len(knh) and got != knh
+              and got == knh.replace(struct.pack('<f', 0.25), struct.pack('<f', 0.25 - 3.0), 1),
+              'ドライバーを 3m 下げる (DRIVER:DRIVER の上下だけ変える)')
         check(os.path.exists(os.path.join(d, 'driver_base_pos.knh'))
               and os.path.exists(os.path.join(d, 'animations', 'steer.ksanim'))
               and os.path.exists(os.path.join(d, 'data', 'driver3d.ini')), 'ドライバー')
@@ -126,9 +142,15 @@ def main():
         check(not os.path.exists(os.path.join(d, 'data.acd')), 'data.acd を持ってこない')
         check(snapshot(k) == before, '借りた車のファイルは変えない')
 
+        code, out = run(ac, '--donor', 'abarth500', '--donor-model')
+        check(code == 0 and open(os.path.join(d, f'{cid}.kn5')).read() == 'kunos abarth500.kn5',
+              '--donor-model: 3D モデル (LOD のいちばん近いもの) を借りる')
+        check(open(os.path.join(d, 'driver_base_pos.knh'), 'rb').read() == knh
+              and os.path.exists(os.path.join(d, 'texture', 'tex.dds')), '--donor-model: ドライバーと texture はそのまま')
+
         # 自分のスキンを足してから、別の車から借り直す
         touch(os.path.join(d, 'skins', 'mine', 'ui_skin.json'), '{}')
-        code, out = run(ac, '--donor', 'modcar')
+        code, out = run(ac, '--donor', 'modcar', '--donor-model')
         check(code == 0, '借り直す (MOD の車から、ドライバーなし)')
         check(open(os.path.join(d, f'{cid}.kn5')).read() == 'mod modcar_main.kn5', '3D モデルが入れ替わる')
         check(not os.path.exists(os.path.join(d, 'driver_base_pos.knh'))
