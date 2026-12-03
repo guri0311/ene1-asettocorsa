@@ -130,13 +130,14 @@ def update_button():
 def acMain(ac_version):
     global app, btn_log, table, is_ours
     app = ac.newApp('ene1_kv40')
-    ac.setSize(app, 260, 190)
+    ac.setSize(app, 260, 210)
     ac.setTitle(app, 'Ene-1 field')
     add_label('pack', 10, 30, 20)
     add_label('step', 10, 55, 44)
     add_label('amps', 10, 110, 16)
     add_label('mah', 10, 130, 16)
-    add_label('info', 10, 165, 12)
+    add_label('spline', 10, 150, 14)
+    add_label('info', 10, 185, 12)
     btn_log = ac.addButton(app, '')
     ac.setPosition(btn_log, 170, 30)
     ac.setSize(btn_log, 80, 24)
@@ -179,6 +180,8 @@ def acUpdate(deltaT):
     ac.setText(labels['step'], 'FIELD %d' % step if step >= 0 else 'FIELD -')
     ac.setText(labels['amps'], 'bat %.1f A   motor %.1f A' % (ib, im))
     ac.setText(labels['mah'], '%.0f mAh (24V basis)' % mah)
+    # track position 0-1 (for the goal line setting of the start-on-line script: lineProgress)
+    ac.setText(labels['spline'], 'track pos %.5f' % ac.getCarState(0, acsys.CS.NormalizedSplinePosition))
     if log_file:
         ac.setText(labels['info'], os.path.basename(log_path))
 

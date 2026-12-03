@@ -42,6 +42,8 @@ param(
     [switch]$Remove,
     # スタートをゴールラインの上からにするスクリプトを入れるコースのフォルダ名
     [string]$Track = 'rt_suzuka',
+    # ゴールラインの位置 (コース上の位置 0〜1。アプリの track pos で読んだ値)。負ならスクリプトが自分で決める
+    [double]$GoalLine = -1,
     # コースのスクリプトを入れない
     [switch]$NoTrack,
     # 何をするかだけ表示して、ファイルは変えない
@@ -303,7 +305,9 @@ function Install-Track([string]$AcDir, [string]$TrackId) {
     $old = ''
     if (Test-Path -LiteralPath $cfg) { $old = Remove-Block (Read-Latin1 $cfg) }
     if ($old.Length -gt 0 -and -not $old.EndsWith("`n")) { $old += "`n" }
-    $block = @('', $TrackBegin, '[SCRIPT_901]', ('SCRIPT = ' + $name), $TrackEnd, '') -join "`n"
+    $lines = @('', $TrackBegin, '[SCRIPT_901]', ('SCRIPT = ' + $name))
+    if ($GoalLine -ge 0) { $lines += ('lineProgress = ' + $GoalLine.ToString('0.00000', [System.Globalization.CultureInfo]::InvariantCulture)) }
+    $block = (($lines + @($TrackEnd, '')) -join "`n")
     Plan-WriteBytes $cfg ($Latin1.GetBytes($old + $block))
 }
 

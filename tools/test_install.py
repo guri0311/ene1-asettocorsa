@@ -28,7 +28,7 @@ PS_ARGS = {
     '--ac': '-AC', '--donor': '-Donor', '--sound-donor': '-SoundDonor', '--dry-run': '-DryRun',
     '--list-donors': '-ListDonors', '--remove': '-Remove', '--no-sound': '-NoSound',
     '--skin-from-donor': '-SkinFromDonor', '--donor-model': '-DonorModel',
-    '--track': '-Track', '--no-track': '-NoTrack',
+    '--track': '-Track', '--no-track': '-NoTrack', '--goal-line': '-GoalLine',
 }
 
 
@@ -216,6 +216,9 @@ def main():
         code, out = run(ac, '--donor', 'abarth500', '--no-track')
         check(code == 0 and open(surf, 'rb').read() == surf_orig, '--no-track ならコースは変えない')
         code, out = run(ac, '--donor', 'abarth500')
+        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.98765')
+        check(code == 0 and 'lineProgress = 0.98765' in open(os.path.join(trk, 'extension', 'ext_config.ini')).read(),
+              'ゴールラインの位置を ext_config.ini に書く')
         code, out = run(ac, '--remove')
         check(not os.path.exists(os.path.join(trk, 'extension')), '入れたときに作ったフォルダは消す')
         code, out = run(ac, '--donor', 'abarth500', '--track', 'no_such_track')
