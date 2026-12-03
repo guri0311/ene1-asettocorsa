@@ -152,7 +152,7 @@ OCV = [(0, 1.36), (0.05, 1.30), (0.2, 1.27), (0.5, 1.24), (0.8, 1.20), (0.9, 1.1
 SIM_DEFAULTS = {
     'massKg': 70.0, 'crr': 0.003, 'cdA': 0.05, 'airDensity': 1.2,
     'tireDiameterM': 0.348, 'gearRatio': 60 / 20, 'chainEff': 0.97, 'ctrlEff': 0.97,
-    'motorMaxA': 30.0, 'maxDuty': MAX_DUTY, 'fieldRatios': FIELD['v24'], 'fieldSteps': 7, 'fieldLoss': 0.0,
+    'motorMaxA': 50.0, 'maxDuty': MAX_DUTY, 'fieldRatios': FIELD['v24'], 'fieldSteps': 7, 'fieldLoss': 0.0,
     'motorDragWhenCoasting': True,
     'series': 20, 'parallel': 2, 'fullCellV': 1.43, 'cellMah': 1900.0, 'cellOhm': 0.020, 'cutoffCellV': 0.95,
     'maxCurrentA': 10.0,
