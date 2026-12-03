@@ -369,17 +369,10 @@ def read_text(path):
 
 
 def surfaces_with_scripts(text):
-    """surfaces.ini で、コースのスクリプトに車を動かすのを許し、CSP の物理の拡張を入れる"""
-    lines = text.splitlines(keepends=True)
+    """surfaces.ini で、コースのスクリプトに車を動かすのを許す。
+    (前は [SURFACE_0] の WAV_PITCH を extended-0 にしていたが、AC が数字として読めずに落ちたのでやめた)"""
     nl = '\r\n' if '\r\n' in text else '\n'
-    section = None
-    for i, line in enumerate(lines):
-        t = line.strip()
-        if t.startswith('['):
-            section = t.upper()
-        elif section == '[SURFACE_0]' and t.upper().startswith('WAV_PITCH') and '=' in t:
-            lines[i] = 'WAV_PITCH=extended-0' + nl
-    body = ''.join(lines)
+    body = text
     if body and not body.endswith(('\n', '\r')):
         body += nl
     return body + nl.join(['', TRACK_BEGIN, '[_SCRIPTING_PHYSICS]', 'ALLOW_TRACK_SCRIPTS=1', TRACK_END, ''])
@@ -399,8 +392,11 @@ def install_track(plan, ac, track_id):
     for f in surfaces:
         text = read_text(f)
         if TRACK_BEGIN in text:
-            continue                    # もう入れてある
-        if '[_SCRIPTING_PHYSICS]' in text.upper():
+            if os.path.exists(f + SURFACES_BACKUP):
+                text = read_text(f + SURFACES_BACKUP)   # 前のバージョンが変えたもの (WAV_PITCH) も、もとから作り直す
+            else:
+                continue
+        elif '[_SCRIPTING_PHYSICS]' in text.upper():
             print(f'注意: {f} にはもとから [_SCRIPTING_PHYSICS] があるので、変えません')
             continue
         if not os.path.exists(f + SURFACES_BACKUP):

@@ -262,21 +262,11 @@ function Remove-Block([string]$Text) {
 }
 
 function Add-ScriptingPhysics([string]$Text) {
-    # surfaces.ini で、コースのスクリプトに車を動かすのを許し、CSP の物理の拡張を入れる
+    # surfaces.ini で、コースのスクリプトに車を動かすのを許す
+    # (前は [SURFACE_0] の WAV_PITCH を extended-0 にしていたが、AC が数字として読めずに落ちたのでやめた)
     $nl = "`n"
     if ($Text.Contains("`r`n")) { $nl = "`r`n" }
-    $sb = New-Object System.Text.StringBuilder
-    $section = $null
-    foreach ($m in [regex]::Matches($Text, '[^\n]*\n|[^\n]+$')) {
-        $line = $m.Value
-        $t = $line.Trim()
-        if ($t.StartsWith('[')) { $section = $t.ToUpperInvariant() }
-        elseif ($section -eq '[SURFACE_0]' -and $t.ToUpperInvariant().StartsWith('WAV_PITCH') -and $t.Contains('=')) {
-            $line = 'WAV_PITCH=extended-0' + $nl
-        }
-        [void]$sb.Append($line)
-    }
-    $body = $sb.ToString()
+    $body = $Text
     if ($body.Length -gt 0 -and -not ($body.EndsWith("`n") -or $body.EndsWith("`r"))) { $body += $nl }
     return $body + (@('', $TrackBegin, '[_SCRIPTING_PHYSICS]', 'ALLOW_TRACK_SCRIPTS=1', $TrackEnd, '') -join $nl)
 }
@@ -295,8 +285,11 @@ function Install-Track([string]$AcDir, [string]$TrackId) {
     }
     foreach ($f in $surfaces) {
         $text = Read-Latin1 $f
-        if ($text.Contains($TrackBegin)) { continue }
-        if ($text.ToUpperInvariant().Contains('[_SCRIPTING_PHYSICS]')) {
+        if ($text.Contains($TrackBegin)) {
+            # 前のバージョンが変えたもの (WAV_PITCH) も、もとから作り直す
+            if (Test-Path -LiteralPath ($f + $SurfacesBackup)) { $text = Read-Latin1 ($f + $SurfacesBackup) }
+            else { continue }
+        } elseif ($text.ToUpperInvariant().Contains('[_SCRIPTING_PHYSICS]')) {
             Say "注意: $f にはもとから [_SCRIPTING_PHYSICS] があるので、変えません"
             continue
         }

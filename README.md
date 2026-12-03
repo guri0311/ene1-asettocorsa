@@ -127,7 +127,7 @@ python3 tools/install_car.py --donor abarth500
 - 入れるスクリプト（`install_windows.bat`・`install_car.py`）が、鈴鹿のコース MOD（既定は `rt_suzuka`。ほかのコースなら `-Track フォルダ名` / `--track フォルダ名`）に、CSP のコースのスクリプト（[`track/ene1_start_on_line.lua`](track/ene1_start_on_line.lua)）を入れる。要らないなら `-NoTrack` / `--no-track`
 - 車を移すのは、セッションが始まったときと、ピットのボックスに戻ったとき（Esc → ピットに戻る、やり直し）。ほかの車のときは何もしない
 - Custom Shaders Patch（CSP）が入っていないと動かない（そのときは、ふつうの出発位置から走る）
-- コースの `data\surfaces.ini` を 2 か所変える: コースのスクリプトに車を動かすのを許す（`[_SCRIPTING_PHYSICS]` の `ALLOW_TRACK_SCRIPTS=1`）のと、CSP の物理の拡張を入れる（`[SURFACE_0]` の `WAV_PITCH=extended-0`）。もとのファイルは `surfaces.ini.ene1_backup` に残し、`-Remove` / `--remove` でもとに戻す。`surfaces.ini` を変えるので、オンラインのサーバーではコースが違うと言われる（1 人で走るとき用）
+- コースの `data\surfaces.ini` の最後に、コースのスクリプトに車を動かすのを許す設定（`[_SCRIPTING_PHYSICS]` の `ALLOW_TRACK_SCRIPTS=1`）を足す（`[SURFACE_0]` の `WAV_PITCH` を `extended-0` にすると AC が落ちたので、変えない）。もとのファイルは `surfaces.ini.ene1_backup` に残し、`-Remove` / `--remove` でもとに戻す。`surfaces.ini` を変えるので、オンラインのサーバーではコースが違うと言われる（1 人で走るとき用）
 - ゴールラインの位置は、コースの AI のライン（`fast_lane`）の始まりとする。ふつうはスタート・ゴールラインと同じだが、ずれているコースもある（まだ AC の中で確かめていない）
 
 ### スクリプトを使わずに手で入れる場合

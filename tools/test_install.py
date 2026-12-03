@@ -195,14 +195,18 @@ def main():
         s_new = open(surf, 'rb').read()
         check(code == 0 and s_new.count(b'[_SCRIPTING_PHYSICS]') == 1 and b'ALLOW_TRACK_SCRIPTS=1' in s_new,
               'コースの surfaces.ini でスクリプトを許す (2 回入れても 1 つ)')
-        check(b'[SURFACE_0]\r\nKEY=ROAD\r\nWAV=\r\nWAV_PITCH=extended-0\r\n' in s_new
-              and b'KEY=GRASS\r\nWAV_PITCH=0\r\n' in s_new and b'\x93\xfa' in s_new,
-              'SURFACE_0 だけ CSP の物理の拡張にし、ほかの行と文字はそのまま')
+        check(s_new.startswith(surf_orig) and b'extended' not in s_new,
+              'もとの行と文字はそのまま (WAV_PITCH は変えない。extended-0 にすると AC が落ちる)')
         check(open(surf + '.ene1_backup', 'rb').read() == surf_orig, 'もとの surfaces.ini を残す')
         c = open(cfg).read()
         check(c.startswith('[LIGHTING]\nLIT_MULT=1\n') and c.count('[SCRIPT_901]') == 1
               and 'SCRIPT = ene1_start_on_line.lua' in c, 'ext_config.ini にスクリプトを足す (もとの中身は残す)')
         check(os.path.exists(os.path.join(trk, 'extension', 'ene1_start_on_line.lua')), 'コースにスクリプトを入れる')
+        # 前のバージョン (WAV_PITCH=extended-0 にしていた) で入れたものを、入れ直すと直す
+        with open(surf, 'wb') as f:
+            f.write(s_new.replace(b'WAV_PITCH=0', b'WAV_PITCH=extended-0', 1))
+        code, out = run(ac, '--donor', 'abarth500')
+        check(code == 0 and open(surf, 'rb').read() == s_new, '前のバージョンの extended-0 を入れ直しで直す')
         code, out = run(ac, '--remove')
         check(open(surf, 'rb').read() == surf_orig and not os.path.exists(surf + '.ene1_backup')
               and open(cfg).read() == '[LIGHTING]\nLIT_MULT=1\n'
