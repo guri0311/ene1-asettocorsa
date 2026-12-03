@@ -244,6 +244,20 @@ def main():
         check(os.path.exists(os.path.join(appd, 'ene1_kv40.py')), 'ほかの人の同じ名前のアプリは消さない')
         shutil.rmtree(appd)
 
+        # 車をゴールラインの手前に移す Lua アプリ
+        luad = os.path.join(ac, 'apps', 'lua', 'ene1_start')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and os.path.exists(os.path.join(luad, 'ene1_start.lua'))
+              and os.path.exists(os.path.join(luad, 'manifest.ini')), 'Lua アプリを入れる')
+        run(ac, '--remove')
+        check(not os.path.exists(luad), 'Lua アプリを消す')
+        touch(os.path.join(luad, 'ene1_start.lua'), '-- someone else\n')
+        run(ac, '--donor', 'abarth500', '--no-track')
+        run(ac, '--remove')
+        check(open(os.path.join(luad, 'ene1_start.lua')).read() == '-- someone else\n',
+              'ほかの人の同じ名前の Lua アプリは上書きも消しもしない')
+        shutil.rmtree(luad)
+
         code, out = run(ac, '--donor', 'nothing')
         check(code != 0, 'ない車を指定するとエラー')
 

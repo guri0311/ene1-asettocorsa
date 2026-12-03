@@ -135,6 +135,7 @@ KERS のボタンを押している間だけ、電池の電流の上限を 10A �
 大会の計測は「ゴールラインからゴールラインまで」で、止まった状態から走り出す。これに合わせて、**Ene-1 KV-40 で走るときだけ**、車をゴールラインのすぐ手前（前の端がラインの 0.2m 手前）に移す。走り出してすぐラインを越えるので、そこから AC の 1 周の計測が始まる。
 
 - 入れるスクリプト（`install_windows.bat`・`install_car.py`）が、鈴鹿のコース MOD（既定は `rt_suzuka`。ほかのコースなら `-Track フォルダ名` / `--track フォルダ名`）に、CSP のコースのスクリプト（[`track/ene1_start_on_line.lua`](track/ene1_start_on_line.lua)）を入れる。要らないなら `-NoTrack` / `--no-track`
+- **実際に車を動かすのは CSP の Lua アプリ**（[`apps/lua/ene1_start`](apps/lua/ene1_start)。入れるスクリプトが `assettocorsa\apps\lua\ene1_start` に入れる）。コースのスクリプトでは、CSP が「Physics API is not available here」と言って車を動かさせてくれなかった（2026-12-03 にチームのログで確かめた）。アプリはウィンドウを開かなくても動く。ウィンドウ（Ene-1 Start）には、ゴールラインの位置を変えるボタン（変えた値は覚えておく。決まった値は 0.00065）と「ゴールラインへ」ボタンがある。下のコースのスクリプトの `lineProgress` は、アプリでは使わない
 - 車を移すのは、セッションが始まったときと、ピットのボックスに戻ったとき（Esc → ピットに戻る、やり直し）。ほかの車のときは何もしない
 - Custom Shaders Patch（CSP）が入っていないと動かない（そのときは、ふつうの出発位置から走る）
 - コースの `data\surfaces.ini` の最後に、コースのスクリプトに車を動かすのを許す設定（`[_SCRIPTING_PHYSICS]` の `ALLOW_TRACK_SCRIPTS=1`）を足す（`[SURFACE_0]` の `WAV_PITCH` を `extended-0` にすると AC が落ちたので、変えない）。もとのファイルは `surfaces.ini.ene1_backup` に残し、`-Remove` / `--remove` でもとに戻す。`surfaces.ini` を変えるので、オンラインのサーバーではコースが違うと言われる（1 人で走るとき用）
@@ -451,7 +452,8 @@ tools/check_car.py            データを確かめる (ファイルの形・値
 tools/install_car.py          AC に入れる (3D モデルは model/、音などはほかの車から借りる。Ubuntu・Windows)
 tools/install_car.ps1         AC に入れる (install_car.py と同じことをする PowerShell 版。Windows で Python なし)
 apps/python/ene1_kv40/        可変界磁の段を出してログを取る AC の Python アプリ (入れるスクリプトが apps/python/ に入れる)
-track/ene1_start_on_line.lua  スタートをゴールラインの上からにするコースのスクリプト (CSP。入れるスクリプトが鈴鹿のコースに入れる)
+track/ene1_start_on_line.lua  スタートをゴールラインの上からにするコースのスクリプト (CSP。入れるスクリプトが鈴鹿のコースに入れる。CSP が車を動かさせてくれないので、いまは下のアプリが動かす)
+apps/lua/ene1_start/          車をゴールラインの手前に移す CSP の Lua アプリ
 install_windows.bat           Windows で install_car.ps1 を動かす (ダブルクリック)
 tools/test_install.py         入れるスクリプト (Python 版・PowerShell 版) を作りものの AC のフォルダで確かめる
 .github/workflows/check.yml   push と PR のたびに上の確認を回す

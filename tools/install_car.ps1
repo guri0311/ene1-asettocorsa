@@ -72,6 +72,9 @@ $Latin1 = [System.Text.Encoding]::GetEncoding(28591)
 # 可変界磁の段を出してログを取る AC の Python アプリ。assettocorsa\apps\python\ene1_kv40 に入れる
 $AppSrc = Join-Path (Join-Path (Join-Path $Root 'apps') 'python') 'ene1_kv40'
 $AppMark = 'Ene-1 KV-40: variable field step display'
+# 車をゴールラインの手前に移す CSP の Lua アプリ。assettocorsa\apps\lua\ene1_start に入れる
+$LuaAppSrc = Join-Path (Join-Path (Join-Path $Root 'apps') 'lua') 'ene1_start'
+$LuaAppMark = 'Ene-1 KV-40: start on the goal line'
 $script:Done = New-Object System.Collections.Generic.List[string]
 
 function Say([string]$Text) { [Console]::Out.WriteLine($Text) }
@@ -359,6 +362,37 @@ function Install-App([string]$AcDir) {
     }
 }
 
+function Test-LuaAppOurs([string]$Dst) {
+    # このスクリプトで入れた Lua アプリか
+    $f = Join-Path $Dst 'ene1_start.lua'
+    if (-not (Test-Path -LiteralPath $f)) { return $false }
+    return ([System.IO.File]::ReadAllText($f)).Contains($LuaAppMark)
+}
+
+function Install-LuaApp([string]$AcDir) {
+    # 車をゴールラインの手前に移す Lua アプリを入れる
+    $dst = Join-Many $AcDir @('apps', 'lua', (Split-Path -Leaf $LuaAppSrc))
+    if ((Test-Path -LiteralPath $dst) -and -not (Test-LuaAppOurs $dst)) {
+        Say "注意: $dst はこのスクリプトで入れたアプリではないので、上書きしません"
+        return
+    }
+    foreach ($item in (Get-ChildItem -LiteralPath $LuaAppSrc -Force | Sort-Object Name)) {
+        Plan-Copy $item.FullName (Join-Path $dst $item.Name)
+    }
+}
+
+function Remove-LuaApp([string]$AcDir) {
+    # 入れた Lua アプリを消す
+    $dst = Join-Many $AcDir @('apps', 'lua', (Split-Path -Leaf $LuaAppSrc))
+    if (-not (Test-LuaAppOurs $dst)) { return }
+    foreach ($item in (Get-ChildItem -LiteralPath $dst -Force | Sort-Object Name)) {
+        Plan-Remove $item.FullName
+    }
+    if ((-not $DryRun) -and @(Get-ChildItem -LiteralPath $dst -Force).Count -eq 0) {
+        Remove-Item -LiteralPath $dst -Force
+    }
+}
+
 function Remove-App([string]$AcDir) {
     # 入れたアプリを消す (取ったログ logs\ は残す)
     $dst = Join-Many $AcDir @('apps', 'python', (Split-Path -Leaf $AppSrc))
@@ -510,6 +544,7 @@ function Install-Cars([string]$AcDir) {
     }
     # 5. 可変界磁の段を出してログを取るアプリ
     Install-App $AcDir
+    Install-LuaApp $AcDir
     # 6. スタートをゴールラインの上からにするコースのスクリプト
     if (-not $NoTrack) { Install-Track $AcDir $Track }
 
@@ -543,6 +578,7 @@ function Remove-Cars([string]$AcDir) {
     }
     Remove-Track $AcDir $Track
     Remove-App $AcDir
+    Remove-LuaApp $AcDir
     foreach ($line in $script:Done) { Say $line }
 }
 

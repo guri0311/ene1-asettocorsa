@@ -47,6 +47,9 @@ SURFACES_BACKUP = '.ene1_backup'
 # 可変界磁の段を出してログを取る AC の Python アプリ。assettocorsa/apps/python/ene1_kv40 に入れる
 APP_SRC = os.path.join(ROOT, 'apps', 'python', 'ene1_kv40')
 APP_MARK = 'Ene-1 KV-40: variable field step display'
+# 車をゴールラインの手前に移す CSP の Lua アプリ。assettocorsa/apps/lua/ene1_start に入れる
+LUA_APP_SRC = os.path.join(ROOT, 'apps', 'lua', 'ene1_start')
+LUA_APP_MARK = 'Ene-1 KV-40: start on the goal line'
 
 
 def windows_steam_roots():
@@ -319,6 +322,7 @@ def install(args, ac):
             plan.write(os.path.join(dst, 'sfx', 'GUIDs.txt'), '\n'.join(guids) + '\n')
     # 5. 可変界磁の段を出してログを取るアプリ
     install_app(plan, ac)
+    install_lua_app(plan, ac)
     # 6. スタートをゴールラインの上からにするコースのスクリプト
     if not args.no_track:
         install_track(plan, ac, args.track, args.goal_line)
@@ -476,6 +480,33 @@ def remove_app(plan, ac):
         print(f'取ったログは残しました: {os.path.join(dst, "logs")}')
 
 
+def lua_app_is_ours(dst):
+    """このスクリプトで入れた Lua アプリか"""
+    f = os.path.join(dst, 'ene1_start.lua')
+    return os.path.exists(f) and LUA_APP_MARK in open(f, encoding='utf-8', errors='replace').read()
+
+
+def install_lua_app(plan, ac):
+    """車をゴールラインの手前に移す Lua アプリを入れる"""
+    dst = os.path.join(ac, 'apps', 'lua', os.path.basename(LUA_APP_SRC))
+    if os.path.isdir(dst) and not lua_app_is_ours(dst):
+        print(f'注意: {dst} はこのスクリプトで入れたアプリではないので、上書きしません')
+        return
+    for name in sorted(os.listdir(LUA_APP_SRC)):
+        plan.copy(os.path.join(LUA_APP_SRC, name), os.path.join(dst, name))
+
+
+def remove_lua_app(plan, ac):
+    """入れた Lua アプリを消す"""
+    dst = os.path.join(ac, 'apps', 'lua', os.path.basename(LUA_APP_SRC))
+    if not lua_app_is_ours(dst):
+        return
+    for name in sorted(os.listdir(dst)):
+        plan.remove(os.path.join(dst, name))
+    if not plan.dry and not os.listdir(dst):
+        os.rmdir(dst)
+
+
 def is_ours(dst):
     """このスクリプトで入れた車か (data/car.ini に build_car.py が書いた印がある)"""
     car_ini = os.path.join(dst, 'data', 'car.ini')
@@ -493,6 +524,7 @@ def remove(args, ac):
             print(f'{dst} はこのスクリプトで入れた車ではないので、消しません')
     remove_track(plan, ac, args.track)
     remove_app(plan, ac)
+    remove_lua_app(plan, ac)
     for line in plan.done:
         print(line)
 
