@@ -54,7 +54,7 @@ local function step(dt)
     isOurs = id == CAR_ID
     say('動き始めました。車 = ' .. tostring(id) .. (isOurs and ' (移します)' or ' (Ene-1 ではないので何もしない)'))
   end
-  if not isOurs or sim.isReplayActive then return end
+  if not isOurs or ac.getSim().isReplayActive then return end
   local car = ac.getCar(0)
   if lastLaps == nil then lastLaps = car.lapCount end
   if (car.isInPit and not wasInPit) or car.lapCount < lastLaps then waitS = 0.5 end
