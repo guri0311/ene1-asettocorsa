@@ -65,6 +65,11 @@ PARAM_TABLE = [
     ('maxCurrentA', 10.0, 'A', 'チーム', '電池から取る電流の上限 (ブレーカー 10A)'),
     ('airDensity', 1.2, 'kg/m3', '見積もり', '空気の密度。AC を 20C で走らせたときに、この密度と同じ空気抵抗になるように Cd を合わせる'),
     # ---- AC のためだけの値 ----
+    ('ersBoostA', 12.0, 'A', 'チーム',
+     'ERS (KERS のボタン) を押している間の電池の電流の上限 (鈴鹿シミュの「上りだけ 12A」。2026-11-30 にチームから)'),
+    ('ersKjPerLap', 1.25, 'kJ', '見積もり',
+     'ERS で 1 周に足せる仕事 (ブレーカーの熱の代わり)。鈴鹿シミュの「上りだけ 12A」で、12A と 10A の力の差 x 速さを '
+     '1 周で足したもの (約 48 秒ぶんで 1.24kJ。2026-12-03 に計算)'),
     ('acBatteryUsed', 0.17, '', '見積もり',
      'AC のモーターの力を決める電池の状態 (使った割合)。0.17 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (24V と 48V を切り替え、可変界磁は自動で 6:19) と同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
@@ -1069,6 +1074,50 @@ def field_table(P, curve, gears):
     return out
 
 
+def ers_files(P, curve):
+    """ERS (KERS のボタン) で、電池の電流の上限を ersBoostA に上げたのと同じ力を足す。
+    回生はない (チーム) ので、ためる力・減速の力は 0。1 周に使える量 (ersKjPerLap) でブレーカーの熱の代わりにする。
+    2026-11-30 の試作 (ene1_ers_trial.zip。チームが AC で使っていた) と同じ書き方"""
+    boost = motor_torque_curve(P, boost_a=P['ersBoostA'])
+    rpms = sorted(set([r for r, _ in curve] + [r for r, _ in boost]))
+    pts = [(r, max(0.0, m.interp(boost, r) - m.interp(curve, r))) for r in rpms]
+    pts = simplify(pts, 0.002)
+    head = ('Ene-1 KV-40: ERS = the KERS button raises the battery current limit from '
+            f'{fmt(P["maxCurrentA"])} A to {fmt(P["ersBoostA"])} A (team: "12 A on climbs").\n'
+            'No regenerative braking on the real car (team): no recovery torque and no charging.\n'
+            'Key names follow examples from the AC modding forums (the team used the 2026-11-30 trial in the game).')
+    ctrl = ini_text([('CONTROLLER_0', [('INPUT', 'GAS'), ('COMBINATOR', 'ADD'), ('LUT', 'ers_ctrl_off.lut'),
+                                       ('FILTER', '0'), ('UP_LIMIT', '1'), ('DOWN_LIMIT', '0')])],
+                    comment='ERS power controller 0: no boost by itself. Only the KERS button gives the boost.')
+    return {
+        'ers.ini': ini_text([
+            ('HEADER', [('VERSION', '1')]),
+            ('KINETIC', [
+                (';', f'Extra torque (motor torque x chain efficiency, N m) against motor rpm: {fmt(P["ersBoostA"])} A minus {fmt(P["maxCurrentA"])} A.'),
+                ('TORQUE_CURVE', 'ers_12a.lut'),
+                (';', 'Recovery torque and charging: zero (no regenerative braking).'),
+                ('COAST_CURVE', 'ers_coast.lut'),
+                ('CHARGE_K', '0'),
+                ('NEGATIVE_INPUT_CHARGE_K', '0'),
+                (';', 'Time in ms to empty a full battery: 24 h, so the limit is the energy per lap below.'),
+                ('DISCHARGE_TIME', '86400000'),
+                (';', 'Energy per lap, kJ (in place of the breaker heat). Suzuka sim, 12 A on climbs.'),
+                ('MAX_KJ_PER_LAP', fmt(P['ersKjPerLap'], 3)),
+                ('HAS_BUTTON_OVERRIDE', '1'),
+                ('DEFAULT_CONTROLLER', '0'),
+                ('BRAKE_REAR_CORRECTION', '0'),
+            ]),
+            ('HEAT', [(';', 'No MGU-H.'), ('CHARGE_K', '0')]),
+        ], comment=head),
+        'ers_12a.lut': lut_text(pts),
+        'ers_coast.lut': lut_text([(0, 0), (3000, 0)], nd=1),
+        'ers_ctrl_off.lut': lut_text([(0, 0), (1, 0)], nd=1),
+        # AC がどちらの名前で読むか分からないので、両方置く (試作と同じ)
+        'ctrl_ers_0.ini': ctrl,
+        'ctrl_ers0.ini': ctrl,
+    }
+
+
 def build_car(P, car, out_root, consumption=None):
     """1 台分を書き出す。consumption が None なら、全開の 1 周で合わせて決める (2 回書く)"""
     car = dict(car)
@@ -1114,6 +1163,7 @@ def build_car(P, car, out_root, consumption=None):
         'mirrors.ini': '',
         'digital_instruments.ini': '',
     }
+    files.update(ers_files(P, curve))
     if consumption is None:
         consumption = 0.01
         calibrate = True
