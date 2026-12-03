@@ -67,6 +67,9 @@ $TrackEnd = '; END ene1_kv40 start on line'
 $SurfacesBackup = '.ene1_backup'
 # ini はどの文字コードでもそのまま書き戻せるように、1 バイト = 1 文字で読み書きする
 $Latin1 = [System.Text.Encoding]::GetEncoding(28591)
+# 可変界磁の段を出してログを取る AC の Python アプリ。assettocorsa\apps\python\ene1_kv40 に入れる
+$AppSrc = Join-Path (Join-Path (Join-Path $Root 'apps') 'python') 'ene1_kv40'
+$AppMark = 'Ene-1 KV-40: variable field step display'
 $script:Done = New-Object System.Collections.Generic.List[string]
 
 function Say([string]$Text) { [Console]::Out.WriteLine($Text) }
@@ -339,6 +342,40 @@ function Remove-Track([string]$AcDir, [string]$TrackId) {
     }
 }
 
+function Test-AppOurs([string]$Dst) {
+    # このスクリプトで入れたアプリか
+    $f = Join-Path $Dst 'ene1_kv40.py'
+    if (-not (Test-Path -LiteralPath $f)) { return $false }
+    return ([System.IO.File]::ReadAllText($f)).Contains($AppMark)
+}
+
+function Install-App([string]$AcDir) {
+    # 可変界磁の段を出すアプリを入れる (logs\ は残す)
+    $dst = Join-Many $AcDir @('apps', 'python', (Split-Path -Leaf $AppSrc))
+    if ((Test-Path -LiteralPath $dst) -and -not (Test-AppOurs $dst)) {
+        Say "注意: $dst はこのスクリプトで入れたアプリではないので、上書きしません"
+        return
+    }
+    foreach ($item in (Get-ChildItem -LiteralPath $AppSrc -Force | Sort-Object Name)) {
+        if (@('logs', '__pycache__') -contains $item.Name) { continue }
+        Plan-Copy $item.FullName (Join-Path $dst $item.Name)
+    }
+}
+
+function Remove-App([string]$AcDir) {
+    # 入れたアプリを消す (取ったログ logs\ は残す)
+    $dst = Join-Many $AcDir @('apps', 'python', (Split-Path -Leaf $AppSrc))
+    if (-not (Test-AppOurs $dst)) { return }
+    foreach ($item in (Get-ChildItem -LiteralPath $dst -Force | Sort-Object Name)) {
+        if ($item.Name -ne 'logs') { Plan-Remove $item.FullName }
+    }
+    if ((-not $DryRun) -and @(Get-ChildItem -LiteralPath $dst -Force).Count -eq 0) {
+        Remove-Item -LiteralPath $dst -Force
+    } elseif (Test-Path -LiteralPath (Join-Path $dst 'logs')) {
+        Say ('取ったログは残しました: ' + (Join-Path $dst 'logs'))
+    }
+}
+
 function Get-SoundGuids([string]$AcDir, [string]$SoundDir, [string]$SoundId, [string]$CarId) {
     # 借りる車の音 (FMOD の bank) の GUID の行を、Ene-1 の車の名前に書き換える
     $own = Join-Many $SoundDir @('sfx', 'GUIDs.txt')
@@ -474,7 +511,9 @@ function Install-Cars([string]$AcDir) {
             Plan-Write (Join-Many $dst @('sfx', 'GUIDs.txt')) ((($guids.ToArray()) -join "`n") + "`n")
         }
     }
-    # 5. スタートをゴールラインの上からにするコースのスクリプト
+    # 5. 可変界磁の段を出してログを取るアプリ
+    Install-App $AcDir
+    # 6. スタートをゴールラインの上からにするコースのスクリプト
     if (-not $NoTrack) { Install-Track $AcDir $Track }
 
     foreach ($line in $script:Done) { Say $line }
@@ -494,6 +533,7 @@ function Install-Cars([string]$AcDir) {
         Say ('入れました: ' + ($OurCars -join ', ') + '  (3D モデル: ' + $modelName + '、音: ' + $soundName + ')')
         Say 'Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
         Say 'ギアは 1 速だけなので、走り出す前にシフトアップを 1 回押して 1 速に入れてください。'
+        Say '可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、走っているときに右のアプリのバーから開いてください。ログは apps\python\ene1_kv40\logs\ にたまります。'
     }
 }
 
@@ -505,6 +545,7 @@ function Remove-Cars([string]$AcDir) {
         elseif (Test-Path -LiteralPath $dst) { Say "$dst はこのスクリプトで入れた車ではないので、消しません" }
     }
     Remove-Track $AcDir $Track
+    Remove-App $AcDir
     foreach ($line in $script:Done) { Say $line }
 }
 

@@ -19,3 +19,6 @@ content/cars/*/*_shadow.png
 # エディタ
 .vscode/
 .idea/
+
+# AC の Python アプリが取ったログ
+apps/python/ene1_kv40/logs/

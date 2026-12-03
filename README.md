@@ -110,6 +110,16 @@ python3 tools/install_car.py --donor abarth500
 3. **気温は 20°C** にする（[理由](#走らせるときのこと)）
 4. **1 速が 24V、2 速が 48V**。走り出す前にシフトアップを 1 回押して 1 速に入れる（自動変速にしていれば自動で入る）。切り替え方は[下](#24v-と-48v1-速と-2-速)
 
+### 可変界磁の段の表示とログ（アプリ）
+
+入れるスクリプトが、AC の Python アプリ（[`apps/python/ene1_kv40`](apps/python/ene1_kv40/ene1_kv40.py)）も `assettocorsa\apps\python\ene1_kv40` に入れる。CSP がなくても動く。
+
+- **使い方**: CM の **Settings** → **Assetto Corsa** → **Apps**（Python apps）で「ene1_kv40」にチェックを入れる。走っているときに、画面の右のアプリのバーから開く（Ene-1 KV-40 のときだけ動く）
+- **表示**: いまのギアと電池（`gear 1 24V` / `gear 2 48V`）、可変界磁の段（`FIELD 0`〜`6`。アクセルを離していると `-`）、電池の電流とモーターの電流、使った電気（mAh。電力計と同じく 24V に直した値で、48V のときは 2 倍で数える）。字は英語（AC の字に日本語がないため）
+- **段の決め方**: AC の中に「界磁の段」という値はない（`power.lut` は、いちばん力の出る段のトルク）。そこで、いま AC が出しているタイヤの力（ギア・速さ・アクセルで決まる）を、鈴鹿シミュのモーターのモデルで出すときに使う段を、表（`content/cars/ene1_kv40/ui/ene1_field_table.json`。`tools/build_car.py` が作る）から引く。欲しい力が出るいちばん強い界磁を選び、出なければいちばん力の出る段（電圧の壁では 6 段）。電流も同じ計算の値で、電池の状態は `acBatteryUsed`（17% 使った状態）に固定した計算
+- **ログ**: 右上の `LOG: ON` / `LOG: OFF` で取る・止める（はじめは ON）。1 秒に 10 回、`apps\python\ene1_kv40\logs\ene1_日付_時刻.csv` に書く（1 秒ごとにディスクに書くので、AC が落ちても残る）。列は 時刻・周回の数・その周の時間・コース上の位置（0〜1）・速さ・ギア・電池（24V/48V）・界磁の段・アクセル・ブレーキ・回転数・電池の電流・モーターの電流・mAh・位置（x, y, z）。Excel で開ける。入れ直しても `-Remove` / `--remove` で消しても、ログは消さない
+- 48V（2 速）は AC の中で本物より力が小さい所（約 40km/h より遅い所、約 90km/h より速い所）があるので、そこでは段も電流も、AC が出している力に合わせた値になる（[24V と 48V](#24v-と-48v1-速と-2-速)）
+
 ### スタートはゴールラインの上から（CSP が要る）
 
 大会の計測は「ゴールラインからゴールラインまで」で、止まった状態から走り出す。これに合わせて、**Ene-1 KV-40 で走るときだけ**、車をゴールラインのすぐ手前（前の端がラインの 0.2m 手前）に移す。走り出してすぐラインを越えるので、そこから AC の 1 周の計測が始まる。
@@ -430,6 +440,7 @@ tools/ene1model.py            鈴鹿サーキットのコース・モーター�
 tools/check_car.py            データを確かめる (ファイルの形・値・鈴鹿シミュとの比べ)
 tools/install_car.py          AC に入れる (3D モデルは model/、音などはほかの車から借りる。Ubuntu・Windows)
 tools/install_car.ps1         AC に入れる (install_car.py と同じことをする PowerShell 版。Windows で Python なし)
+apps/python/ene1_kv40/        可変界磁の段を出してログを取る AC の Python アプリ (入れるスクリプトが apps/python/ に入れる)
 track/ene1_start_on_line.lua  スタートをゴールラインの上からにするコースのスクリプト (CSP。入れるスクリプトが鈴鹿のコースに入れる)
 install_windows.bat           Windows で install_car.ps1 を動かす (ダブルクリック)
 tools/test_install.py         入れるスクリプト (Python 版・PowerShell 版) を作りものの AC のフォルダで確かめる

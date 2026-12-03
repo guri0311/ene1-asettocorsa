@@ -218,6 +218,25 @@ def main():
         check(code == 0 and 'no_such_track' in out, 'コースがなければ知らせて、車は入れる')
         run(ac, '--remove')
 
+        # 可変界磁の段を出してログを取るアプリ (取ったログは消さない)
+        appd = os.path.join(ac, 'apps', 'python', 'ene1_kv40')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and os.path.exists(os.path.join(appd, 'ene1_kv40.py')), 'アプリを入れる')
+        touch(os.path.join(appd, 'logs', 'ene1_1.csv'), 'time_s\n')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and os.path.exists(os.path.join(appd, 'logs', 'ene1_1.csv')), '入れ直してもログは残す')
+        code, out = run(ac, '--remove')
+        check(not os.path.exists(os.path.join(appd, 'ene1_kv40.py'))
+              and os.path.exists(os.path.join(appd, 'logs', 'ene1_1.csv')), '消してもログは残す')
+        shutil.rmtree(appd)
+        touch(os.path.join(appd, 'ene1_kv40.py'), '# someone else\n')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and open(os.path.join(appd, 'ene1_kv40.py')).read() == '# someone else\n',
+              'ほかの人の同じ名前のアプリは上書きしない')
+        run(ac, '--remove')
+        check(os.path.exists(os.path.join(appd, 'ene1_kv40.py')), 'ほかの人の同じ名前のアプリは消さない')
+        shutil.rmtree(appd)
+
         code, out = run(ac, '--donor', 'nothing')
         check(code != 0, 'ない車を指定するとエラー')
 

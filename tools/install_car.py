@@ -42,6 +42,9 @@ DEFAULT_TRACK = 'rt_suzuka'
 TRACK_BEGIN = '; BEGIN ene1_kv40 start on line (tools/install_car.py)'
 TRACK_END = '; END ene1_kv40 start on line'
 SURFACES_BACKUP = '.ene1_backup'
+# 可変界磁の段を出してログを取る AC の Python アプリ。assettocorsa/apps/python/ene1_kv40 に入れる
+APP_SRC = os.path.join(ROOT, 'apps', 'python', 'ene1_kv40')
+APP_MARK = 'Ene-1 KV-40: variable field step display'
 
 
 def windows_steam_roots():
@@ -312,7 +315,9 @@ def install(args, ac):
                 raise SystemExit(f'{sid} の音 (sfx/*.bank と GUIDs) が見つかりません。--sound-donor で別の車を選んでください')
             plan.copy(bank, os.path.join(dst, 'sfx', f'{car_id}.bank'))
             plan.write(os.path.join(dst, 'sfx', 'GUIDs.txt'), '\n'.join(guids) + '\n')
-    # 5. スタートをゴールラインの上からにするコースのスクリプト
+    # 5. 可変界磁の段を出してログを取るアプリ
+    install_app(plan, ac)
+    # 6. スタートをゴールラインの上からにするコースのスクリプト
     if not args.no_track:
         install_track(plan, ac, args.track)
 
@@ -330,6 +335,8 @@ def install(args, ac):
               f'音: {os.path.basename(sound) if sound else "なし"})')
         print('Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
               'ギアは 1 速だけなので、走り出す前にシフトアップを 1 回押して 1 速に入れてください。')
+        print('可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、'
+              '走っているときに右のアプリのバーから開いてください。ログは apps/python/ene1_kv40/logs/ にたまります。')
 
 
 def track_surfaces(track_dir):
@@ -437,6 +444,38 @@ def remove_track(plan, ac, track_id):
         os.rmdir(ext)               # 入れたときに作った空のフォルダ
 
 
+def app_is_ours(dst):
+    """このスクリプトで入れたアプリか"""
+    f = os.path.join(dst, 'ene1_kv40.py')
+    return os.path.exists(f) and APP_MARK in open(f, encoding='utf-8', errors='replace').read()
+
+
+def install_app(plan, ac):
+    """可変界磁の段を出すアプリを入れる (logs/ は残す)"""
+    dst = os.path.join(ac, 'apps', 'python', os.path.basename(APP_SRC))
+    if os.path.isdir(dst) and not app_is_ours(dst):
+        print(f'注意: {dst} はこのスクリプトで入れたアプリではないので、上書きしません')
+        return
+    for name in sorted(os.listdir(APP_SRC)):
+        if name in ('logs', '__pycache__'):
+            continue
+        plan.copy(os.path.join(APP_SRC, name), os.path.join(dst, name))
+
+
+def remove_app(plan, ac):
+    """入れたアプリを消す (取ったログ logs/ は残す)"""
+    dst = os.path.join(ac, 'apps', 'python', os.path.basename(APP_SRC))
+    if not app_is_ours(dst):
+        return
+    for name in sorted(os.listdir(dst)):
+        if name != 'logs':
+            plan.remove(os.path.join(dst, name))
+    if not plan.dry and not os.listdir(dst):
+        os.rmdir(dst)
+    elif os.path.isdir(os.path.join(dst, 'logs')):
+        print(f'取ったログは残しました: {os.path.join(dst, "logs")}')
+
+
 def is_ours(dst):
     """このスクリプトで入れた車か (data/car.ini に build_car.py が書いた印がある)"""
     car_ini = os.path.join(dst, 'data', 'car.ini')
@@ -453,6 +492,7 @@ def remove(args, ac):
         elif os.path.isdir(dst):
             print(f'{dst} はこのスクリプトで入れた車ではないので、消しません')
     remove_track(plan, ac, args.track)
+    remove_app(plan, ac)
     for line in plan.done:
         print(line)
 
