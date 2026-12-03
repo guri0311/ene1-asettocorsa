@@ -12,6 +12,7 @@ Python 版と PowerShell 版は同じ動きをするので、同じ確認を通�
 import argparse
 import struct
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ PS_ARGS = {
     '--ac': '-AC', '--donor': '-Donor', '--sound-donor': '-SoundDonor', '--dry-run': '-DryRun',
     '--list-donors': '-ListDonors', '--remove': '-Remove', '--no-sound': '-NoSound',
     '--skin-from-donor': '-SkinFromDonor', '--donor-model': '-DonorModel',
+    '--track': '-Track', '--no-track': '-NoTrack', '--goal-line': '-GoalLine',
 }
 
 
@@ -176,6 +178,85 @@ def main():
               'ほかの人の同じ名前の車は上書きしない')
         code, out = run(ac, '--remove')
         check(os.path.exists(d), 'ほかの人の同じ名前の車は消さない')
+
+        shutil.rmtree(d)                # ほかの人の同じ名前の車 (上の確認で置いたもの) を片づける
+        # スタートをゴールラインの上からにするコースのスクリプト (鈴鹿のコース MOD の作りもの。CRLF の surfaces.ini)
+        trk = os.path.join(ac, 'content', 'tracks', 'rt_suzuka')
+        surf = os.path.join(trk, 'data', 'surfaces.ini')
+        surf_orig = (b'[SURFACE_0]\r\nKEY=ROAD\r\nWAV=\r\nWAV_PITCH=0\r\n\r\n'
+                     b'[SURFACE_1]\r\nKEY=GRASS\r\nWAV_PITCH=0\r\n; \xe9\x88\xb4\xe9\xb9\xbf \x93\xfa')
+        os.makedirs(os.path.dirname(surf), exist_ok=True)
+        with open(surf, 'wb') as f:
+            f.write(surf_orig)
+        cfg = os.path.join(trk, 'extension', 'ext_config.ini')
+        touch(cfg, '[LIGHTING]\nLIT_MULT=1\n')
+        for _ in range(2):              # 2 回入れても 1 つだけ
+            code, out = run(ac, '--donor', 'abarth500')
+        s_new = open(surf, 'rb').read()
+        check(code == 0 and s_new.count(b'[_SCRIPTING_PHYSICS]') == 1 and b'ALLOW_TRACK_SCRIPTS=1' in s_new,
+              'コースの surfaces.ini でスクリプトを許す (2 回入れても 1 つ)')
+        check(s_new.startswith(surf_orig) and b'extended' not in s_new,
+              'もとの行と文字はそのまま (WAV_PITCH は変えない。extended-0 にすると AC が落ちる)')
+        check(open(surf + '.ene1_backup', 'rb').read() == surf_orig, 'もとの surfaces.ini を残す')
+        c = open(cfg).read()
+        check(c.startswith('[LIGHTING]\nLIT_MULT=1\n') and c.count('[SCRIPT_901]') == 1
+              and 'SCRIPT = ene1_start_on_line.lua' in c, 'ext_config.ini にスクリプトを足す (もとの中身は残す)')
+        check(os.path.exists(os.path.join(trk, 'extension', 'ene1_start_on_line.lua')), 'コースにスクリプトを入れる')
+        # 前のバージョン (WAV_PITCH=extended-0 にしていた) で入れたものを、入れ直すと直す
+        with open(surf, 'wb') as f:
+            f.write(s_new.replace(b'WAV_PITCH=0', b'WAV_PITCH=extended-0', 1))
+        code, out = run(ac, '--donor', 'abarth500')
+        check(code == 0 and open(surf, 'rb').read() == s_new, '前のバージョンの extended-0 を入れ直しで直す')
+        code, out = run(ac, '--remove')
+        check(open(surf, 'rb').read() == surf_orig and not os.path.exists(surf + '.ene1_backup')
+              and open(cfg).read() == '[LIGHTING]\nLIT_MULT=1\n'
+              and not os.path.exists(os.path.join(trk, 'extension', 'ene1_start_on_line.lua')),
+              '消すとコースをもとに戻す')
+        os.remove(cfg)
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and open(surf, 'rb').read() == surf_orig, '--no-track ならコースは変えない')
+        code, out = run(ac, '--donor', 'abarth500')
+        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.98765')
+        check(code == 0 and 'lineProgress = 0.98765' in open(os.path.join(trk, 'extension', 'ext_config.ini')).read(),
+              'ゴールラインの位置を ext_config.ini に書く')
+        code, out = run(ac, '--remove')
+        check(not os.path.exists(os.path.join(trk, 'extension')), '入れたときに作ったフォルダは消す')
+        code, out = run(ac, '--donor', 'abarth500', '--track', 'no_such_track')
+        check(code == 0 and 'no_such_track' in out, 'コースがなければ知らせて、車は入れる')
+        run(ac, '--remove')
+
+        # 可変界磁の段を出してログを取るアプリ (取ったログは消さない)
+        appd = os.path.join(ac, 'apps', 'python', 'ene1_kv40')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and os.path.exists(os.path.join(appd, 'ene1_kv40.py')), 'アプリを入れる')
+        touch(os.path.join(appd, 'logs', 'ene1_1.csv'), 'time_s\n')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and os.path.exists(os.path.join(appd, 'logs', 'ene1_1.csv')), '入れ直してもログは残す')
+        code, out = run(ac, '--remove')
+        check(not os.path.exists(os.path.join(appd, 'ene1_kv40.py'))
+              and os.path.exists(os.path.join(appd, 'logs', 'ene1_1.csv')), '消してもログは残す')
+        shutil.rmtree(appd)
+        touch(os.path.join(appd, 'ene1_kv40.py'), '# someone else\n')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and open(os.path.join(appd, 'ene1_kv40.py')).read() == '# someone else\n',
+              'ほかの人の同じ名前のアプリは上書きしない')
+        run(ac, '--remove')
+        check(os.path.exists(os.path.join(appd, 'ene1_kv40.py')), 'ほかの人の同じ名前のアプリは消さない')
+        shutil.rmtree(appd)
+
+        # 車をゴールラインの手前に移す Lua アプリ
+        luad = os.path.join(ac, 'apps', 'lua', 'ene1_start')
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and os.path.exists(os.path.join(luad, 'ene1_start.lua'))
+              and os.path.exists(os.path.join(luad, 'manifest.ini')), 'Lua アプリを入れる')
+        run(ac, '--remove')
+        check(not os.path.exists(luad), 'Lua アプリを消す')
+        touch(os.path.join(luad, 'ene1_start.lua'), '-- someone else\n')
+        run(ac, '--donor', 'abarth500', '--no-track')
+        run(ac, '--remove')
+        check(open(os.path.join(luad, 'ene1_start.lua')).read() == '-- someone else\n',
+              'ほかの人の同じ名前の Lua アプリは上書きも消しもしない')
+        shutil.rmtree(luad)
 
         code, out = run(ac, '--donor', 'nothing')
         check(code != 0, 'ない車を指定するとエラー')
