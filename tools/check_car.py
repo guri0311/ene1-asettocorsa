@@ -324,7 +324,7 @@ def check_values(car, rep, P):
            '界磁の切り替えは速く、アクセルを戻さない (変速の時間 20ms 以下、アクセルを切らない)',
            f'{gb["CHANGE_UP_TIME"]} / {gb["CHANGE_DN_TIME"]} ms')
     t_max, p_max = acc.power_lut_max()
-    rep.ok(3.0 <= t_max <= 4.5, 'power.lut の最大トルク (モーター 30A x チェーンの効率)', f'{t_max:.3f} N*m')
+    rep.ok(5.0 <= t_max <= 6.5, 'power.lut の最大トルク (モーター 50A x チェーンの効率)', f'{t_max:.3f} N*m')
     rep.ok(150 <= p_max <= 230, 'power.lut の最大の出力 (電池 10A から)', f'{p_max:.0f} W')
     zero_rpm = next((r for r, t in acc.power if t < 0.01 * t_max), None)
     rep.ok(zero_rpm is not None and zero_rpm < acc.limiter, 'トルクが 0 になってからリミッター', f'{zero_rpm} rpm < {acc.limiter:.0f} rpm')
