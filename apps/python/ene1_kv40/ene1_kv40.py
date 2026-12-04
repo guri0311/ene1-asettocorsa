@@ -6,10 +6,14 @@
 #
 # AC has no "field step" of its own: power.lut already holds the torque of the best step.
 # The table content/cars/ene1_kv40/ui/ene1_field_table.json (made by tools/build_car.py with the
-# same motor model as the Suzuka sim) says which step the real motor would use to give the force
-# AC is giving now (gear, speed, gas). Gear 1 = 24 V, gear 2 = 48 V.
+# same motor model as the Suzuka sim) says which step the real motor would use to give the torque
+# AC is giving now (gear, AC rpm, gas). Gear 1 = 24 V, gear 2 = 48 V. The table is looked up by the
+# AC rpm (24 V basis), so it stays right when the sprocket is changed in the setup (44T-72T).
+# While the KERS button is pressed (ERS = "12 A on climbs"), the boost table is used until the
+# energy per lap of ers.ini is used up (the same limit as AC, counted here; checked only by the model).
 # Battery current is integrated into mAh like the team's power meter (24 V basis: counts twice
-# while on 48 V).
+# while on 48 V). A restarted session (lap count going down, or the lap time going back to 0 on the
+# same lap) resets the mAh and starts a new log file.
 #
 # Written for the Python 3.3 inside AC: no f-strings. Labels are ASCII (AC fonts lack Japanese).
 
@@ -24,7 +28,7 @@ LOG_HZ = 10.0
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(APP_DIR, 'logs')
 COLUMNS = ['time_s', 'lap', 'lap_time_s', 'spline', 'speed_kmh', 'gear', 'pack', 'field_step',
-           'gas', 'brake', 'rpm', 'battery_a', 'motor_a', 'mah_24v', 'x', 'y', 'z']
+           'gas', 'brake', 'rpm', 'battery_a', 'motor_a', 'mah_24v', 'ers', 'x', 'y', 'z']
 
 app = None
 labels = {}
@@ -38,6 +42,9 @@ t_total = 0.0
 t_log = 0.0
 mah = 0.0
 rows_since_flush = 0
+last_lap = None
+last_lap_ms = None
+ers_j = 0.0
 
 
 def find_table():
@@ -53,26 +60,67 @@ def load_table():
     p = find_table()
     if not p:
         return None
-    with open(p, 'r') as f:
-        return json.load(f)
+    with open(p, 'r', encoding='utf-8') as f:
+        t = json.load(f)
+    if 'rpms' not in t:
+        return None          # an old table (looked up by speed): run the installer again
+    return t
 
 
-def lookup(gear, kmh, gas):
-    """(pack, step, battery A, motor A) for AC gear (1 = 24 V, 2 = 48 V). step -1 = no drive"""
+def _interp_row(arr, i0, i1, wi, j0, j1, wj):
+    a = arr[i0][j0] * (1 - wj) + arr[i0][j1] * wj
+    b = arr[i1][j0] * (1 - wj) + arr[i1][j1] * wj
+    return a * (1 - wi) + b * wi
+
+
+def lookup(gear, rpm, gas, boost=False):
+    """(pack, step, battery A, motor A) for AC gear (1 = 24 V, 2 = 48 V) at the AC rpm and gas 0-1.
+    step -1 = no drive (gas 0 or AC's coast drag is larger than the torque)"""
     if not table or gear < 1 or gear > len(table['gears']):
         return ('-', -1, 0.0, 0.0)
     g = table['gears'][gear - 1]
-    speeds = table['speedsKmh']
-    i = int(round(min(max(kmh, speeds[0]), speeds[-1]))) - speeds[0]
+    t = g['boost'] if boost and 'boost' in g else g
+    rpms = table['rpms']
+    x = (min(max(rpm, rpms[0]), rpms[-1]) - rpms[0]) / float(rpms[1] - rpms[0])
+    i0 = min(int(x), len(rpms) - 1)
+    i1 = min(i0 + 1, len(rpms) - 1)
+    wi = x - i0
     gs = table['gas']
-    x = min(max(gas, 0.0), 1.0) * (len(gs) - 1)
-    j0 = int(x)
+    y = min(max(gas, 0.0), 1.0) * (len(gs) - 1)
+    j0 = min(int(y), len(gs) - 1)
     j1 = min(j0 + 1, len(gs) - 1)
-    w = x - j0
-    step = g['steps'][i][j1 if w >= 0.5 else j0]
-    ib = g['batteryA'][i][j0] * (1 - w) + g['batteryA'][i][j1] * w
-    im = g['motorA'][i][j0] * (1 - w) + g['motorA'][i][j1] * w
-    return (g['pack'], step, ib, im)
+    wj = y - j0
+    ib = _interp_row(t['batteryA'], i0, i1, wi, j0, j1, wj)
+    im = _interp_row(t['motorA'], i0, i1, wi, j0, j1, wj)
+    if ib <= 1e-6:
+        return (g['pack'], -1, 0.0, 0.0)
+    # the step of the nearest row and column that drives (never the gas-0 column: the current is
+    # above 0 here, so the motor drives)
+    j = max(1, j0 if wj < 0.5 else j1)
+    for i in ((i0, i1) if wi < 0.5 else (i1, i0)):
+        for s in t['steps'][i][j:]:
+            if s >= 0:
+                return (g['pack'], s, ib, im)
+    return (g['pack'], 0, ib, im)
+
+
+def ers_torque(rpm):
+    if not table or 'ersTorque' not in table:
+        return 0.0
+    rpms = table['rpms']
+    x = (min(max(rpm, rpms[0]), rpms[-1]) - rpms[0]) / float(rpms[1] - rpms[0])
+    i0 = min(int(x), len(rpms) - 1)
+    i1 = min(i0 + 1, len(rpms) - 1)
+    w = x - i0
+    return table['ersTorque'][i0] * (1 - w) + table['ersTorque'][i1] * w
+
+
+def car_state(name, default=0.0):
+    """getCarState for names that some AC versions lack (KersInput)"""
+    try:
+        return ac.getCarState(0, getattr(acsys.CS, name))
+    except Exception:
+        return default
 
 
 def add_label(name, x, y, size):
@@ -84,7 +132,7 @@ def add_label(name, x, y, size):
 
 
 def open_log():
-    global log_file, log_path
+    global log_file, log_path, rows_since_flush
     try:
         if not os.path.isdir(LOG_DIR):
             os.makedirs(LOG_DIR)
@@ -94,8 +142,9 @@ def open_log():
         while os.path.exists(log_path):          # never overwrite an earlier log
             log_path = '%s_%d.csv' % (stem, n)
             n += 1
-        log_file = open(log_path, 'w')
+        log_file = open(log_path, 'w', encoding='utf-8')
         log_file.write(','.join(COLUMNS) + '\n')
+        rows_since_flush = 0
         ac.log('ene1_kv40: logging to ' + log_path)
     except Exception as e:
         log_file = None
@@ -110,6 +159,18 @@ def close_log():
         except Exception:
             pass
     log_file = None
+
+
+def reset_session():
+    """A new session (restart): start the mAh, the time and the log again"""
+    global mah, t_total, t_log, ers_j
+    mah = 0.0
+    t_total = 0.0
+    t_log = 0.0
+    ers_j = 0.0
+    if logging_on and is_ours:
+        close_log()
+        open_log()
 
 
 def on_log_clicked(*args):
@@ -151,7 +212,7 @@ def acMain(ac_version):
     if not is_ours:
         ac.setText(labels['info'], 'not Ene-1 KV-40: nothing to do')
     elif not table:
-        ac.setText(labels['info'], 'ene1_field_table.json not found')
+        ac.setText(labels['info'], 'ene1_field_table.json not found (install again)')
     if is_ours and logging_on:
         open_log()
     update_button()
@@ -159,14 +220,27 @@ def acMain(ac_version):
 
 
 def acUpdate(deltaT):
-    global t_total, t_log, mah, rows_since_flush
+    global t_total, t_log, mah, rows_since_flush, last_lap, last_lap_ms, ers_j
     if not is_ours:
         return
+    lap = ac.getCarState(0, acsys.CS.LapCount)
+    lap_ms = ac.getCarState(0, acsys.CS.LapTime)
+    if last_lap is not None and (lap < last_lap or (lap == last_lap and lap_ms + 500 < last_lap_ms)):
+        reset_session()
+    if last_lap is not None and lap != last_lap:
+        ers_j = 0.0                                       # AC gives the ERS energy again on each lap
+    last_lap, last_lap_ms = lap, lap_ms
+
     t_total += deltaT
     kmh = ac.getCarState(0, acsys.CS.SpeedKMH)
     gear = ac.getCarState(0, acsys.CS.Gear) - 1          # AC: 0 = R, 1 = N, 2 = 1st
     gas = ac.getCarState(0, acsys.CS.Gas)
-    pack, step, ib, im = lookup(gear, kmh, gas)
+    rpm = ac.getCarState(0, acsys.CS.RPM)
+    kers = car_state('KersInput', 0.0) > 0.5
+    boost = bool(kers and table and gas > 0 and ers_j < table.get('ersKjPerLap', 0) * 1000)
+    pack, step, ib, im = lookup(gear, rpm, gas, boost)
+    if boost and step >= 0:
+        ers_j += ers_torque(rpm) * gas * rpm * 0.10471976 * deltaT
     # mAh on the 24 V basis (like the power meter): 48 V pack current counts twice
     if pack == '48V':
         mah += ib * 2 * deltaT / 3.6
@@ -176,29 +250,29 @@ def acUpdate(deltaT):
     if gear < 1:
         ac.setText(labels['pack'], 'N' if gear == 0 else 'R')
     else:
-        ac.setText(labels['pack'], 'gear %d  %s' % (gear, pack))
+        ac.setText(labels['pack'], 'gear %d  %s%s' % (gear, pack, '  ERS' if boost else ''))
     ac.setText(labels['step'], 'FIELD %d' % step if step >= 0 else 'FIELD -')
     ac.setText(labels['amps'], 'bat %.1f A   motor %.1f A' % (ib, im))
     ac.setText(labels['mah'], '%.0f mAh (24V basis)' % mah)
-    # track position 0-1 (for the goal line setting of the start-on-line script: lineProgress)
-    ac.setText(labels['spline'], 'track pos %.5f' % ac.getCarState(0, acsys.CS.NormalizedSplinePosition))
+    # track position 0-1 (for the goal line of the Lua app ene1_start: -GoalLine / --goal-line)
+    spline = ac.getCarState(0, acsys.CS.NormalizedSplinePosition)
+    ac.setText(labels['spline'], 'track pos %.5f' % spline)
     if log_file:
         ac.setText(labels['info'], os.path.basename(log_path))
 
     if not log_file:
         return
+    period = 1.0 / LOG_HZ
     t_log += deltaT
-    if t_log < 1.0 / LOG_HZ:
+    if t_log < period:
         return
-    t_log = 0.0
-    lap = ac.getCarState(0, acsys.CS.LapCount)
-    spline = ac.getCarState(0, acsys.CS.NormalizedSplinePosition)
+    t_log = min(t_log - period, period)                  # keep the rest (no drift); skip rows after a long pause
     pos = ac.getCarState(0, acsys.CS.WorldPosition)
     row = [
-        '%.2f' % t_total, '%d' % lap, '%.3f' % (ac.getCarState(0, acsys.CS.LapTime) / 1000.0),
+        '%.2f' % t_total, '%d' % lap, '%.3f' % (lap_ms / 1000.0),
         '%.5f' % spline, '%.2f' % kmh, '%d' % gear, pack, '%d' % step,
-        '%.3f' % gas, '%.3f' % ac.getCarState(0, acsys.CS.Brake), '%.0f' % ac.getCarState(0, acsys.CS.RPM),
-        '%.2f' % ib, '%.2f' % im, '%.1f' % mah,
+        '%.3f' % gas, '%.3f' % ac.getCarState(0, acsys.CS.Brake), '%.0f' % rpm,
+        '%.2f' % ib, '%.2f' % im, '%.1f' % mah, '1' if boost else '0',
         '%.2f' % pos[0], '%.2f' % pos[1], '%.2f' % pos[2],
     ]
     try:
