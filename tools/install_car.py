@@ -347,8 +347,9 @@ def install(args, ac):
                            if os.path.isdir(os.path.join(donor, 'skins', d))) if os.path.isdir(os.path.join(donor, 'skins')) else []
             if skins:
                 sdir = os.path.join(donor, 'skins', skins[0])
-                for f in os.listdir(sdir):
-                    if f.lower() in ('ui_skin.json', 'preview.jpg', 'livery.png'):
+                # ファイルだけ (中のフォルダは除く。PowerShell 版の Get-ChildItem -File と同じ)
+                for f in sorted(os.listdir(sdir)):
+                    if not os.path.isfile(os.path.join(sdir, f)) or f.lower() in ('ui_skin.json', 'preview.jpg', 'livery.png'):
                         continue
                     plan.copy(os.path.join(sdir, f), os.path.join(dst, 'skins', 'default', f))
         # 4. 音 (AC は車ごとに音がないと動かない)
@@ -369,8 +370,8 @@ def install(args, ac):
     # 6. 前のバージョンがコースに入れたもの (コースのスクリプトと surfaces.ini の書き換え) を戻す
     if not args.no_track:
         if not os.path.isdir(os.path.join(ac, 'content', 'tracks', args.track)):
-            print(f'注意: コース {args.track} が見つかりません (--track でコースのフォルダ名を指定。'
-                  'ゴールラインの位置はそのまま Lua アプリに渡します)')
+            print(f'注意: コース {args.track} が見つかりません (--track でコースのフォルダ名を指定'
+                  + ('。ゴールラインの位置はそのまま Lua アプリに渡します)' if args.goal_line is not None else ')'))
         remove_track(plan, ac, args.track)
 
     for line in plan.done:
@@ -393,7 +394,7 @@ def install(args, ac):
               '走っているときに右のアプリのバーから開いてください。ログは apps/python/ene1_kv40/logs/ にたまります。')
         print('スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps/lua/ene1_start) が、セッションの始まりと'
               'ピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。'
-              'ゴールラインの位置は rt_suzuka なら 0.00065 で、ほかのコースは --goal-line かアプリのウィンドウで決めます。')
+              'ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.00065 で、ほかのコースは --goal-line かアプリのウィンドウで決めます。')
 
 
 def track_surfaces(track_dir):

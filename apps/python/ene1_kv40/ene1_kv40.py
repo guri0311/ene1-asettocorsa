@@ -9,11 +9,16 @@
 # same motor model as the Suzuka sim) says which step the real motor would use to give the torque
 # AC is giving now (gear, AC rpm, gas). Gear 1 = 24 V, gear 2 = 48 V. The table is looked up by the
 # AC rpm (24 V basis), so it stays right when the sprocket is changed in the setup (44T-72T).
-# While the KERS button is pressed (ERS = "12 A on climbs"), the boost table is used until the
-# energy per lap of ers.ini is used up (the same limit as AC, counted here; checked only by the model).
+# While the KERS button is pressed (ERS = "12 A on climbs") in gear with gas, below the rpm where the
+# extra torque ends, the boost table is used until the energy per lap of ers.ini is used up. The energy
+# used on the lap comes from AC itself (acsys.CS.ERSCurrentKJ) when this AC has it; else it is counted
+# here (the same limit as AC; checked only by the model).
 # Battery current is integrated into mAh like the team's power meter (24 V basis: counts twice
-# while on 48 V). A restarted session (lap count going down, or the lap time going back to 0 on the
-# same lap) resets the mAh and starts a new log file.
+# while on 48 V). A frame longer than MAX_DT (after a pause) is not counted in the mAh, the ERS energy
+# or the time. A restarted session (lap count going down, or the lap time going back on the same lap
+# while the car stands still or is in the pit box) resets the mAh and starts a new log file (not when
+# nothing has been used yet). Crossing the goal line (the lap time goes back to 0 while driving: on the
+# out lap from the start of the Lua app ene1_start the lap count stays 0) is not a restart.
 #
 # Written for the Python 3.3 inside AC: no f-strings. Labels are ASCII (AC fonts lack Japanese).
 
@@ -25,6 +30,8 @@ import time
 
 CAR_ID = 'ene1_kv40'
 LOG_HZ = 10.0
+MAX_DT = 0.5          # s: a longer frame is a pause (or a load) and is not counted
+STOP_KMH = 2.0        # km/h: slower = standing still (a restart puts the car back standing still)
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(APP_DIR, 'logs')
 COLUMNS = ['time_s', 'lap', 'lap_time_s', 'spline', 'speed_kmh', 'gear', 'pack', 'field_step',
@@ -121,6 +128,50 @@ def car_state(name, default=0.0):
         return ac.getCarState(0, getattr(acsys.CS, name))
     except Exception:
         return default
+
+
+def ac_ers_used_j():
+    """the ERS energy AC itself has used on this lap (J, from acsys.CS.ERSCurrentKJ), or None when this
+    AC does not have it (then the app counts it)"""
+    try:
+        x = float(ac.getCarState(0, acsys.CS.ERSCurrentKJ))
+    except Exception:
+        return None
+    if x != x or x < 0:                  # NaN or not a count
+        return None
+    return x * 1000.0
+
+
+def in_pit_box():
+    """True in the pit box (ac.isCarInPit). False when this AC does not have it"""
+    try:
+        return bool(ac.isCarInPit(0))
+    except Exception:
+        return False
+
+
+def frame_dt(deltaT):
+    """the time of this frame to count (s): 0 for a frame that is not normal (0 or less, or longer than
+    MAX_DT: the first frame after a pause, when the car did not drive)"""
+    try:
+        dt = float(deltaT)
+    except Exception:
+        return 0.0
+    if not (0.0 < dt <= MAX_DT):        # also NaN
+        return 0.0
+    return dt
+
+
+def is_restart(lap, lap_ms, kmh):
+    """a restarted session (or back to the pits) since the last frame. The lap time going back to 0 while
+    the car drives is the goal line (on the out lap the lap count stays 0 there), not a restart"""
+    if last_lap is None:
+        return False
+    if lap < last_lap:
+        return True
+    if lap == last_lap and lap_ms + 500 < last_lap_ms:
+        return kmh < STOP_KMH or in_pit_box()
+    return False
 
 
 def add_label(name, x, y, size):
@@ -225,27 +276,33 @@ def acUpdate(deltaT):
         return
     lap = ac.getCarState(0, acsys.CS.LapCount)
     lap_ms = ac.getCarState(0, acsys.CS.LapTime)
-    if last_lap is not None and (lap < last_lap or (lap == last_lap and lap_ms + 500 < last_lap_ms)):
+    kmh = ac.getCarState(0, acsys.CS.SpeedKMH)
+    if is_restart(lap, lap_ms, kmh) and mah > 0:          # nothing used yet: nothing to start again
         reset_session()
     if last_lap is not None and lap != last_lap:
         ers_j = 0.0                                       # AC gives the ERS energy again on each lap
     last_lap, last_lap_ms = lap, lap_ms
 
-    t_total += deltaT
-    kmh = ac.getCarState(0, acsys.CS.SpeedKMH)
+    dt = frame_dt(deltaT)
+    t_total += dt
     gear = ac.getCarState(0, acsys.CS.Gear) - 1          # AC: 0 = R, 1 = N, 2 = 1st
     gas = ac.getCarState(0, acsys.CS.Gas)
     rpm = ac.getCarState(0, acsys.CS.RPM)
     kers = car_state('KersInput', 0.0) > 0.5
-    boost = bool(kers and table and gas > 0 and ers_j < table.get('ersKjPerLap', 0) * 1000)
+    ac_used = ac_ers_used_j()
+    if ac_used is not None:
+        ers_j = ac_used                                   # AC counts the ERS energy itself: use its count
+    limit_j = table.get('ersKjPerLap', 0) * 1000.0 if table else 0.0
+    # the boost only where AC adds torque: in gear, with gas, below the rpm where the extra torque ends
+    boost = bool(kers and gear >= 1 and gas > 0 and ers_torque(rpm) > 0 and ers_j < limit_j)
     pack, step, ib, im = lookup(gear, rpm, gas, boost)
-    if boost and step >= 0:
-        ers_j += ers_torque(rpm) * gas * rpm * 0.10471976 * deltaT
+    if boost and step >= 0 and ac_used is None:
+        ers_j += ers_torque(rpm) * gas * rpm * 0.10471976 * dt
     # mAh on the 24 V basis (like the power meter): 48 V pack current counts twice
     if pack == '48V':
-        mah += ib * 2 * deltaT / 3.6
+        mah += ib * 2 * dt / 3.6
     elif pack == '24V':
-        mah += ib * deltaT / 3.6
+        mah += ib * dt / 3.6
 
     if gear < 1:
         ac.setText(labels['pack'], 'N' if gear == 0 else 'R')
@@ -263,7 +320,7 @@ def acUpdate(deltaT):
     if not log_file:
         return
     period = 1.0 / LOG_HZ
-    t_log += deltaT
+    t_log += dt
     if t_log < period:
         return
     t_log = min(t_log - period, period)                  # keep the rest (no drift); skip rows after a long pause

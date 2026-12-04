@@ -56,8 +56,9 @@ PARAM_TABLE = [
      '2026-12-01 にチームから: 可変界磁は最初のように自動、ギアは 1 速 = 24V・2 速 = 48V)。1 = 24V の 0〜6 段をギアにする'),
     ('fieldLoss', 0.0, '', '見積もり', '界磁を弱めたときに増える銅損の割合 (2026-11-30 に 2.0 から 0 にした。根拠がなく、AC のギアにも入れられないため)'),
     ('gears48Steps', [0], '段', 'チーム',
-     '48V (40 本直列) に切り替えたときの界磁の段で、24V のギアのあとのギアにするもの。2026-12-01 にチームから: '
-     '1 速 = 24V、2 速 = 48V (どちらも界磁は 0 段)。[] にすると 24V だけの車になる'),
+     '48V (40 本直列) に切り替えたときのギア (24V のギアのあと)。2026-12-01 にチームから: 1 速 = 24V、2 速 = 48V。'
+     '可変界磁が自動 (fieldGears = 0) なら 48V でもいちばん力の出る段を選ぶので、数は 48V のギアの数だけを決める ([0] で 1 つ)。'
+     'fieldGears = 1 なら、48V のギアにする界磁の段の番号。[] にすると 24V だけの車になる'),
     ('series', 20, '本', 'チーム', '電池の直列の数'),
     ('parallel', 2, '本', 'チーム', '電池の並列の数'),
     ('fullCellV', 1.43, 'V', 'チーム', '満充電で走る前の電池 1 本の電圧 (2026-12-01 にチームから: 24V の初期電圧 28.6V / 20 本)'),
@@ -220,6 +221,9 @@ def sim_params(P):
         'maxCurrentA': P['maxCurrentA'],
         # AC のギアには 48V の段もあり、いちばん力の出るギアを選ぶ運転なので、鈴鹿シミュでは「24V で足りないときだけ 48V」
         'switch48': 'best' if P['gears48Steps'] else None,
+        # 可変界磁をギアにしたとき (fieldGears = 1)、AC の 48V のギアは gears48Steps の段だけなので、鈴鹿シミュの 48V も
+        # その段だけにする。自動 (fieldGears = 0) なら、48V でもいちばん力の出る段を選ぶ (0〜6 段すべて)
+        'steps48': [int(x) for x in P['gears48Steps']] if int(P['fieldGears']) and P['gears48Steps'] else None,
     }
 
 
@@ -279,7 +283,8 @@ def gears_48v(P, curve):
 
 
 def all_gears(P, curve):
-    """AC のギア: 1〜7 速 = 24V の界磁の 0〜6 段、そのあと = 48V の段 (gears48Steps)"""
+    """AC のギア比: 24V のギア (可変界磁が自動 (fieldGears = 0) なら 1 速だけ、fieldGears = 1 なら 1〜7 速 = 界磁の 0〜6 段)、
+    そのあと = 48V のギア (gears48Steps)"""
     return field_ratios(P) + gears_48v(P, curve)
 
 
@@ -575,7 +580,8 @@ def drivetrain_ini(P, k, up_rpm):
     if len(k) > n24:
         steps48 = ', '.join(str(int(x)) for x in P['gears48Steps'])
         gears += [
-            (';', f'Gear {n24 + 1}{"-" + str(len(k)) if len(k) > n24 + 1 else ""} = battery switched to 48 V (40 cells in series), field step {steps48} (team).'),
+            (';', f'Gear {n24 + 1}{"-" + str(len(k)) if len(k) > n24 + 1 else ""} = battery switched to 48 V (40 cells in series), '
+                  + ('the variable field automatic as at 24 V (team).' if not int(P['fieldGears']) else f'field step {steps48} (team).')),
             (';', 'The team switches between 24 V and 48 V while driving. 48 V is shown as a lower gear ratio:'),
             (';', 'the same power, but the motor can turn twice as fast. Below about 20 km/h this gear is too weak'),
             (';', '(the real 48 V car is as strong as 24 V there), so start in gear 1 and shift up to 48 V at speed.'),
@@ -632,7 +638,8 @@ def drivetrain_ini(P, k, up_rpm):
             ('LEVEL', '0'),
         ]),
         ('AUTO_SHIFTER', [
-            (';', 'Automatic gearbox (assist): weaken the field when the stronger field runs out of voltage.'),
+            (';', 'Automatic gearbox (assist): shift up when the lower gear runs out of voltage'
+                  + (' (gear 1 = 24 V -> gear 2 = 48 V).' if not int(P['fieldGears']) else ' (a weaker field, then 48 V).')),
             ('UP', fmt(up_rpm, 0)),
             ('DOWN', fmt(down_rpm, 0)),
             ('SLIP_THRESHOLD', '1.1'),
@@ -1031,7 +1038,7 @@ def simple_ini(sections):
     return ini_text(sections)
 
 
-def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
+def ui_car_json(P, car, curve, top_flat_kmh, lap_s, ers_kj):
     t_max = max(t for _, t in curve)
     p_max = max(r * t * 2 * math.pi / 60 for r, t in curve)
     hp = p_max / 745.7
@@ -1058,7 +1065,7 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
            f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>')
         + f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
         f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
-        f'KERS のボタン = ERS (上りで電池の電流の上限を {fmt(P["ersBoostA"])}A に上げるつもり。1 周 {ers_kj_per_lap(P):.3f}kJ まで)。<br>'
+        f'KERS のボタン = ERS (上りで電池の電流の上限を {fmt(P["ersBoostA"])}A に上げるつもり。1 周 {ers_kj:.3f}kJ まで)。<br>'
         '3D モデル (カウル・キャノピー・タイヤ) と当たり判定はチームのカウルから作ったもの (model/ene1_kv40.kn5・collider.kn5)。'
         'ドライバー・音・影はほかの車から借りる (tools/install_car.py)。'
     )
@@ -1103,14 +1110,15 @@ def write(path, text):
 FIELD_TABLE_RPM_STEP = 20
 
 
-def field_table(P, curve, gears, coast):
+def field_table(P, curve, gears, coast, ers_pts, ers_kj):
     """AC のアプリ (apps/python/ene1_kv40) が読む表: ギア (24V / 48V)・AC の回転数・アクセルごとの、可変界磁の段と電流。
     AC が出しているトルク (power.lut とアクセルと惰性の引きずり。AC と同じ式) を、鈴鹿シミュのモーターのモデル (drive()) で
     出すとき、どの段を使うか (欲しい力が出るいちばん強い界磁。出なければいちばん力の出る段)。電池の電流は、その組み方
     (24V は 20 直列 x 2 並列、48V は 40 直列) で電池から流れる電流。電池の状態は acBatteryUsed に固定。
     AC の回転数 (24V に直した回転数) で引くので、セットアップでスプロケットを変えても同じ表が使える
     (本物のモーターの回転数 = AC の回転数 / ギア比、トルク = AC のトルク x ギア比 / チェーンの効率 で、歯数は消える)。
-    boost は ERS (KERS のボタン) を押しているときの表 (電池の電流の上限 ersBoostA、ers_12a.lut のトルクを足す)"""
+    boost は ERS (KERS のボタン) を押しているときの表 (電池の電流の上限 ersBoostA、ers_12a.lut のトルクを足す)。
+    ers_pts・ers_kj は ers_values() の値"""
     sp = dict(m.SIM_DEFAULTS)
     sp.update(sim_params(P))
     sp['freezeBatteryAt'] = P['acBatteryUsed']
@@ -1122,7 +1130,7 @@ def field_table(P, curve, gears, coast):
     packs = [('24V', sp, sp['maxCurrentA'])]
     if p48:
         packs.append(('48V', p48, sp['maxCurrentA'] * p48['parallel'] / sp['parallel']))
-    ers = ers_torque_points(P)
+    ers = ers_pts
     rpms = list(range(0, RPM_MAX + 1, FIELD_TABLE_RPM_STEP))
     gas = [round(0.1 * i, 1) for i in range(11)]
 
@@ -1159,7 +1167,7 @@ def field_table(P, curve, gears, coast):
 
     out = {'note': 'generated by tools/build_car.py: field step / battery A / motor A at each AC rpm (24 V basis) and gas',
            'version': 2, 'rpms': rpms, 'gas': gas,
-           'ersTorque': [round(m.interp(ers, r), 4) for r in rpms], 'ersKjPerLap': round(ers_kj_per_lap(P), 3),
+           'ersTorque': [round(m.interp(ers, r), 4) for r in rpms], 'ersKjPerLap': round(ers_kj, 3),
            'gears': []}
     for gi, (name, ps, cap) in enumerate(packs):
         g = gears[gi]
@@ -1193,13 +1201,18 @@ def ers_torque_points(P):
     return simplify(pts, 0.003)
 
 
-def ers_files(P):
+def ers_values(P):
+    """ERS で足すトルクの点 (ers_torque_points) と、1 周に足せる仕事 [kJ] (ers_kj_per_lap)。どちらもモーターのモデルや
+    鈴鹿シミュで計算するので時間がかかる: build_car() で 1 回だけ計算して使い回す"""
+    return ers_torque_points(P), ers_kj_per_lap(P)
+
+
+def ers_files(P, pts, kj):
     """ERS (KERS のボタン) で、電池の電流の上限を ersBoostA に上げたのと同じ力を足す。
     回生はない (チーム) ので、ためる力・減速の力は 0。1 周に使える量 (ersKjPerLap) でブレーカーの熱の代わりにする。
     2026-11-30 の試作 (ene1_ers_trial.zip。チームが AC で使っていた) と同じ書き方。
-    コントローラーは ctrl_ers_0.ini (Kunos の車と同じ名前。試作には ctrl_ers0.ini もあったがやめた。AC の中で確かめる)"""
-    pts = ers_torque_points(P)
-    kj = ers_kj_per_lap(P)
+    コントローラーは ctrl_ers_0.ini (Kunos の車と同じ名前。試作には ctrl_ers0.ini もあったがやめた。AC の中で確かめる)。
+    pts・kj は ers_values() の値"""
     head = ('Ene-1 KV-40: ERS = the KERS button raises the battery current limit from '
             f'{fmt(P["maxCurrentA"])} A to {fmt(P["ersBoostA"])} A (team: "12 A on climbs").\n'
             'No regenerative braking on the real car (team): no recovery torque and no charging.\n'
@@ -1216,6 +1229,7 @@ def ers_files(P):
                 (';', 'Recovery torque and charging: zero (no regenerative braking).'),
                 ('COAST_CURVE', 'ers_coast.lut'),
                 ('CHARGE_K', '0'),
+                (';', 'Kept from the 2026-11-30 trial: zero, so no charging even if AC reads it (no effect if it does not).'),
                 ('NEGATIVE_INPUT_CHARGE_K', '0'),
                 (';', 'Time in ms to empty a full battery: 24 h, so the limit is the energy per lap below.'),
                 ('DISCHARGE_TIME', '86400000'),
@@ -1235,8 +1249,9 @@ def ers_files(P):
     }
 
 
-def build_car(P, car, out_root, consumption=None):
-    """1 台分を書き出す。consumption が None なら、全開の 1 周で合わせて決める (2 回書く)"""
+def build_car(P, car, out_root, consumption=None, ers=None):
+    """1 台分を書き出す。consumption が None なら、全開の 1 周で合わせて決める (2 回書く)。
+    ers は ers_values() の値 (None なら計算する。2 回目に書くときは 1 回目の値を使う)"""
     car = dict(car)
     car['note_en'] = ('3W car: two front wheels steer, one rear wheel driven by chain '
                       '(two AC wheels 2 cm apart act as one).')
@@ -1285,7 +1300,10 @@ def build_car(P, car, out_root, consumption=None):
         'mirrors.ini': '',
         'digital_instruments.ini': '',
     }
-    files.update(ers_files(P))
+    if ers is None:
+        ers = ers_values(P)
+    ers_pts, ers_kj = ers
+    files.update(ers_files(P, ers_pts, ers_kj))
     if consumption is None:
         consumption = 0.01
         calibrate = True
@@ -1303,7 +1321,7 @@ def build_car(P, car, out_root, consumption=None):
         sp = dict(sim_params(P), freezeBatteryAt=P['acBatteryUsed'], attacks=1)
         target_mah = m.simulate(sp)['attacks'][0]['mAh']
         consumption = target_mah / P['batteryGaugeMahPerL'] / (lap['rpmGas'] / 1000)
-        return build_car(P, car, out_root, consumption)
+        return build_car(P, car, out_root, consumption, ers)
 
     # 前に作っていて、いまは作らないファイル (例: ctrl_ers0.ini) を消す (data は全部このスクリプトが作る)
     for fn in os.listdir(data):
@@ -1315,9 +1333,9 @@ def build_car(P, car, out_root, consumption=None):
         ('FUEL_EVAL', [(';', 'For the AI and fuel apps: km per "litre" (100 mAh) at full throttle on Suzuka.'),
                        ('KM_PER_LITER', fmt(m.LAP_M / 1000 / fuel_per_lap, 4))]),
     ]))
-    write(os.path.join(car_dir, 'ui', 'ui_car.json'), ui_car_json(P, car, curve, top_flat, lap['lapS']))
+    write(os.path.join(car_dir, 'ui', 'ui_car.json'), ui_car_json(P, car, curve, top_flat, lap['lapS'], ers_kj))
     write(os.path.join(car_dir, 'skins', car['skin'], 'ui_skin.json'), ui_skin_json(car))
-    table = field_table(P, curve, k, coast)
+    table = field_table(P, curve, k, coast, ers_pts, ers_kj)
     table_path = os.path.join(car_dir, 'ui', 'ene1_field_table.json')
     if table:
         write(table_path, json.dumps(table, separators=(',', ':')) + '\n')

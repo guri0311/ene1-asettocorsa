@@ -51,7 +51,7 @@ param(
     # -GoalLine を使うコースのフォルダ名。前のバージョンがコースに入れたものも、このコースで戻す
     [string]$Track = 'rt_suzuka',
     # ゴールラインの位置 (コース上の位置 0〜1。アプリ ene1_kv40 の track pos で読んだ値)。
-    # 省略するか負の数なら渡さない (Lua アプリの決まった値: rt_suzuka は 0.00065)
+    # 省略するか負の数なら渡さない (Lua アプリの決まった値: rt_suzuka のレイアウト suzukagp は 0.00065)
     [double]$GoalLine = -1,
     # コースのことは何もしない (ゴールラインの位置を渡さない。前のバージョンがコースに入れたものも戻さない)
     [switch]$NoTrack,
@@ -366,7 +366,7 @@ function Test-LuaAppOurs([string]$Dst) {
 function Get-GoalLineIni([string]$TrackId, [double]$Value) {
     # Lua アプリに渡すゴールラインの位置 (goal_line.ini の中身)
     $v = $Value.ToString('0.00000', [System.Globalization.CultureInfo]::InvariantCulture)
-    return ("; Ene-1 KV-40: goal line for apps/lua/ene1_start, written by tools/install_car.py (--goal-line).`n" +
+    return ("; Ene-1 KV-40: goal line for apps/lua/ene1_start, written by tools/install_car.ps1 (-GoalLine).`n" +
             "; Track progress 0-1 (read it with the track pos of the ene1_kv40 Python app).`n" +
             "[$TrackId]`nLINE_PROGRESS=$v`n")
 }
@@ -588,7 +588,11 @@ function Install-Cars([string]$AcDir) {
     # 6. 前のバージョンがコースに入れたもの (コースのスクリプトと surfaces.ini の書き換え) を戻す
     if (-not $NoTrack) {
         if (-not (Test-Path -LiteralPath (Join-Many $AcDir @('content', 'tracks', $Track)) -PathType Container)) {
-            Say "注意: コース $Track が見つかりません (-Track でコースのフォルダ名を指定。ゴールラインの位置はそのまま Lua アプリに渡します)"
+            if ($GoalLine -ge 0) {
+                Say "注意: コース $Track が見つかりません (-Track でコースのフォルダ名を指定。ゴールラインの位置はそのまま Lua アプリに渡します)"
+            } else {
+                Say "注意: コース $Track が見つかりません (-Track でコースのフォルダ名を指定)"
+            }
         }
         Remove-Track $AcDir $Track
     }
@@ -613,7 +617,7 @@ function Install-Cars([string]$AcDir) {
         Say 'Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
         Say '1 速 = 24V、2 速 = 48V です。走り出す前にシフトアップを 1 回押して 1 速に入れてください (約 52km/h で 2 速に上げ、約 47km/h より遅くなったら 1 速に戻すのがいちばん速い)。'
         Say '可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、走っているときに右のアプリのバーから開いてください。ログは apps\python\ene1_kv40\logs\ にたまります。'
-        Say 'スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps\lua\ene1_start) が、セッションの始まりとピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。ゴールラインの位置は rt_suzuka なら 0.00065 で、ほかのコースは -GoalLine かアプリのウィンドウで決めます。'
+        Say 'スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps\lua\ene1_start) が、セッションの始まりとピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.00065 で、ほかのコースは -GoalLine かアプリのウィンドウで決めます。'
     }
 }
 
