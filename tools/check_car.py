@@ -318,7 +318,9 @@ def check_values(car, rep, P):
     cda = acc.cd * acc.aero_area * b.AC_RHO / P['airDensity']
     rep.ok(close(cda, P['cdA'], rel=1e-4), 'AC を 20C で走らせたときの空気抵抗が CdA と空気の密度に合う',
            f'Cd x 面積 {acc.cd * acc.aero_area:.5f} m2 x {b.AC_RHO:.4f} / {P["airDensity"]} = {cda:.5f} m2')
-    rep.ok(acc.cl == 0, '揚力がない')
+    cl = -acc.cl * b.AC_RHO / P['airDensity']
+    rep.ok(close(cl, P['liftCl'], rel=1e-4), 'AC を 20C で走らせたときの揚力が liftCl と空気の密度に合う (AC の CL は下向きが正)',
+           f'CL {acc.cl:.6f} x {b.AC_RHO:.4f} / {P["airDensity"]} = {-cl:.6f} (上向きの揚力係数 {cl:.6f})')
 
     # モーター
     # 可変界磁の段 = ギア (1 速は 0 段で弱めない。シフトアップで界磁を弱める)。そのあとのギアは 48V に切り替えたときの段
