@@ -11,7 +11,9 @@
 -- ゴールラインの位置はコース上の位置 0〜1 (Python アプリ ene1_kv40 の track pos で読む)。決め方 (上が先):
 --   1. 入れるスクリプトの -GoalLine / --goal-line (このフォルダの goal_line.ini。入れ直して値が変わったら、それを使う)
 --   2. ウィンドウのボタンで変えた値 (コースとレイアウトごとに覚える)
---   3. 決まった値 (BUILTIN。rt_suzuka は 0.00065: 2026-12-03 にチームが suzukagp で測った)
+--   3. 決まった値 (BUILTIN。rt_suzuka の suzukagp は 0.00065: 2026-12-03 にチームが測った)
+--   -GoalLine なしで入れ直して goal_line.ini がなくなったら、前に入れるスクリプトが書いた値は忘れて 3 に戻す
+--   (ウィンドウで変えていれば、変えた値のまま)。
 --   どれもないコースでは、車を移さない (ウィンドウの「Use car pos」で、いまの位置をゴールラインにできる)。
 -- 車の中心をラインの BACK_M [m] 手前に置く (全長 2.68m の半分 + 0.2m)。
 -- ログは CSP のログ (Documents\Assetto Corsa\logs\custom_shaders_patch.log) に「ene1_start:」で出る。
@@ -21,7 +23,10 @@ local CAR_ID = 'ene1_kv40'
 local BACK_M = 1.54
 local STEP = 0.00005
 local WAIT_S = 0.5            -- 移すまで待つ時間 (物理が動き出すのを待つ)
-local BUILTIN = { rt_suzuka = 0.00065 }
+-- 決まった値。キーは小文字の「コース/レイアウト」(レイアウトが空のときは「コース」だけ)。
+-- rt_suzuka の suzukagp は 0.00065 (2026-12-03 にチームが測った)。レイアウトが空のとき (CSP の版によって
+-- ac.getTrackLayout がない) も同じ値にする。rt_suzuka のほかのレイアウトには使わない
+local BUILTIN = { ['rt_suzuka/suzukagp'] = 0.00065, ['rt_suzuka'] = 0.00065 }
 
 local M = {}                  -- テスト (tools/test_lua_app.py) から中を見るための入れ物
 
@@ -101,27 +106,46 @@ function M.parseGoalIni(text, track, layout)
   return foundLayout or found
 end
 
--- ゴールラインの位置と、どこから決めたか
+-- このコースとレイアウトの決まった値 (なければ nil)。大文字と小文字は区別しない
+function M.builtinFor(track, layout)
+  local key = tostring(track or ''):lower()
+  if layout and layout ~= '' then key = key .. '/' .. tostring(layout):lower() end
+  return BUILTIN[key]
+end
+
+-- ゴールラインの位置と、どこから決めたかと、覚えた値をどうするか:
+--   'adopt' = 入れるスクリプトの値を覚える、'forget' = 前に入れるスクリプトが書いた値を忘れる、nil = そのまま
+-- inst: goal_line.ini の値 (なければ nil)、saved: 覚えた値 (なければ -1)、
+-- seen: 前に覚えた goal_line.ini の値 (なければ -1)、builtin: 決まった値 (なければ nil)
 function M.resolve(inst, saved, seen, builtin)
   if inst and math.abs(inst - seen) > 1e-9 then
-    return inst, 'installer', true          -- 入れ直して値が変わった: それを使って覚える
+    return inst, 'installer', 'adopt'       -- 入れ直して値が変わった: それを使って覚える
+  end
+  if not inst and seen >= 0 and math.abs(saved - seen) < 1e-9 then
+    -- -GoalLine なしで入れ直した (goal_line.ini がない) のに、前に入れるスクリプトが書いた値のまま
+    -- (ウィンドウで変えていない): 忘れて、決まった値に戻す
+    if builtin then return builtin, 'built-in', 'forget' end
+    return nil, 'not set', 'forget'
   end
   if saved >= 0 then
-    if inst and math.abs(saved - inst) < 1e-9 then return saved, 'installer', false end
-    return saved, 'saved', false
+    if inst and math.abs(saved - inst) < 1e-9 then return saved, 'installer', nil end
+    return saved, 'saved', nil
   end
-  if inst then return inst, 'installer', false end
-  if builtin then return builtin, 'built-in', false end
-  return nil, 'not set', false
+  if inst then return inst, 'installer', nil end
+  if builtin then return builtin, 'built-in', nil end
+  return nil, 'not set', nil
 end
 
 local function refreshGoal()
   local saved = store['lp_' .. trackKey]
   local seen = store['inst_' .. trackKey]
-  local g, src, adopt = M.resolve(installed, saved, seen, BUILTIN[trackId])
-  if adopt then
+  local g, src, action = M.resolve(installed, saved, seen, M.builtinFor(trackId, layoutId))
+  if action == 'adopt' then
     store['lp_' .. trackKey] = g
     store['inst_' .. trackKey] = g
+  elseif action == 'forget' then
+    store['lp_' .. trackKey] = -1
+    store['inst_' .. trackKey] = -1
   end
   goal, goalSrc = g, src
 end
@@ -159,7 +183,11 @@ local function placeOnLine()
   local d = 0.0005
   local ahead = ac.trackProgressToWorldCoordinate((g + d) % 1)
   local behind = ac.trackProgressToWorldCoordinate((g - d) % 1)
-  local length = ahead:distance(behind) / (2 * d)
+  local length = ahead:distance(behind) / (2 * d)   -- コース 1 周の長さ [m] (このあたりの AI のラインから)
+  if not (length >= 1) then                        -- 0 や NaN: 0 で割らない (NaN の位置に移さない)
+    say('The AI line (fast_lane) is broken near the goal line: cannot move the car.')
+    return
+  end
   -- (ahead - behind) で渡すと車が後ろ向きになった (2026-12-03 にチームが確かめた) ので逆にする
   local dir = (behind - ahead):normalize()
   local pos = ac.trackProgressToWorldCoordinate((g - BACK_M / length) % 1)
@@ -232,10 +260,12 @@ function windowMain(dt)
   end
   ui.text('Track: ' .. tostring(trackId) .. (layoutId ~= '' and (' / ' .. layoutId) or ''))
   ui.text('Goal line: ' .. (goal and string.format('%.5f', goal) or '-') .. ' (' .. goalSrc .. ')')
+  -- ボタンは 2 行に分ける (1 行に 4 つだと、ウィンドウからはみ出した)
   if ui.button(string.format('-%.5f', STEP)) then setSaved((goal or 0) - STEP) end
   ui.sameLine()
   if ui.button(string.format('+%.5f', STEP)) then setSaved((goal or 0) + STEP) end
   ui.sameLine()
+  if ui.button('Default') then setSaved(nil) end
   if ui.button('Use car pos') then
     local p = field(ac.getCar(0), 'splinePosition')
     if p then
@@ -244,7 +274,6 @@ function windowMain(dt)
     end
   end
   ui.sameLine()
-  if ui.button('Default') then setSaved(nil) end
   if ui.button('Move to goal line') then
     if not isOurs then
       say('Not Ene-1 KV-40: nothing to do.')

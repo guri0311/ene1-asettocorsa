@@ -9,8 +9,12 @@ AC の中の本当の動き (CSP の版ごとの違い、車が本当に移る�
 確かめること:
   - セッションが始まったら、Ene-1 KV-40 のときだけ、ゴールラインの手前に前を向けて移す
   - メニューや一時停止の間は移さず、閉じてから移す。動いている車は移さない
-  - ゴールラインの位置: 入れるスクリプトの goal_line.ini > ウィンドウで変えた値 > 決まった値 (rt_suzuka だけ)。
-    ほかのコースでは移さない
+  - ゴールラインの位置: 入れるスクリプトの goal_line.ini > ウィンドウで変えた値 > 決まった値 (rt_suzuka の suzukagp と、
+    レイアウトが空のときだけ。大文字と小文字は区別しない)。ほかのコース・レイアウトでは移さない
+  - -GoalLine なしで入れ直す (goal_line.ini がなくなる) と、前に入れるスクリプトが書いた値を忘れて決まった値に戻す
+    (ウィンドウで変えた値はそのまま)
+  - AI のラインがおかしく (コースの長さが 0)、0 で割ってしまう所では移さない
+  - ウィンドウのボタンとメッセージが、manifest.ini の SIZE に入る (字の幅からの見積もり)
   - エラーになっても止まらず、次にピットに戻ったときにもう一度試す。同じエラーは 1 回だけログに書く
   - CSP の版によってない値 (isInMainMenu など) があっても止まらない
   - 画面とログの字が ASCII だけ
@@ -79,11 +83,22 @@ physics = { setCarPosition = function(i, pos, dir)
   if S.failMove then error('Physics API is not available here') end
   MOVES[#MOVES + 1] = { i = i, pos = pos, dir = dir }
 end }
+-- ウィンドウの行 (ui.sameLine でつないだものは同じ行)
+ROWS, SAME = {}, false
+local function item(kind, s)
+  if SAME and #ROWS > 0 then
+    local r = ROWS[#ROWS]
+    r[#r + 1] = { kind = kind, s = tostring(s) }
+  else
+    ROWS[#ROWS + 1] = { { kind = kind, s = tostring(s) } }
+  end
+  SAME = false
+end
 ui = {
-  text = function(s) UI[#UI + 1] = s end,
-  textWrapped = function(s) UI[#UI + 1] = s end,
-  sameLine = function() end,
-  button = function(s) UI[#UI + 1] = s return PRESS == s end,
+  text = function(s) UI[#UI + 1] = s item('text', s) end,
+  textWrapped = function(s) UI[#UI + 1] = s item('wrap', s) end,
+  sameLine = function() SAME = true end,
+  button = function(s) UI[#UI + 1] = s item('button', s) return PRESS == s end,
 }
 script = {}
 __dirname = DIR
@@ -92,7 +107,31 @@ dofile(APP)
 M = ENE1_START_TEST.M
 
 function frames(n) for _ = 1, n do script.update(0.05) end end
-function window() UI = {} windowMain(0.05) PRESS = nil end
+function window() UI = {} ROWS = {} SAME = false windowMain(0.05) PRESS = nil end
+-- ウィンドウに入るか (CSP の字を 1 字 7.5px、ボタンの左右の余白 4px ずつ、間 8px、ウィンドウの余白 8px ずつ、
+-- 題の帯 22px、字の行 17px、ボタンの行 23px とした見積もり)
+function fits()
+  local CW, bad, h = 7.5, {}, 22 + 16
+  for _, row in ipairs(ROWS) do
+    local w, rh = 16, 0
+    for i, it in ipairs(row) do
+      if i > 1 then w = w + 8 end
+      if it.kind == 'button' then
+        w = w + #it.s * CW + 8
+        rh = math.max(rh, 23)
+      elseif it.kind == 'wrap' then
+        rh = math.max(rh, 17 * math.max(1, math.ceil(#it.s * CW / (WIN_W - 16))))
+      else
+        w = w + #it.s * CW
+        rh = math.max(rh, 17)
+      end
+    end
+    if w > WIN_W then bad[#bad + 1] = string.format('row %d is %.0f px wide', _, w) end
+    h = h + rh
+  end
+  if h > WIN_H then bad[#bad + 1] = string.format('%.0f px high', h) end
+  return #bad == 0, table.concat(bad, ', ')
+end
 function check(cond, what) print((cond and 'OK ' or 'NG ') .. what) end
 function ascii(list) for _, s in ipairs(list) do if tostring(s):find('[\128-\255]') then return false end end return true end
 '''
@@ -180,14 +219,100 @@ check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.1235 * 5807 - 1.54)) < 0.01, 
 frames(15)
 check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.5 * 5807 - 1.54)) < 0.01, '入れ直して値が変わったら、入れるスクリプトの値を使う')
 ''',
+    'installer_removed': r'''
+-- 前は --goal-line 0.5 で入れた (覚えた値 0.5 のまま)。--goal-line なしで入れ直すと goal_line.ini がない
+frames(15)
+check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.00065 * 5807 - 1.54)) < 0.01,
+  '--goal-line なしで入れ直したら、前に入れるスクリプトが書いた値を忘れて決まった値 (0.00065) に戻す')
+check(STORE['lp_rt_suzuka__suzukagp'] == -1 and STORE['inst_rt_suzuka__suzukagp'] == -1, '覚えた値を消す')
+window()
+check(UI[2]:find('built%-in'), 'ウィンドウに built-in と出す')
+''',
+    'installer_back': r'''
+frames(15)
+check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.3 * 5807 - 1.54)) < 0.01, 'もう一度 --goal-line 0.3 で入れたら、それを使う')
+PRESS = string.format('+%.5f', 0.00005) window()
+check(math.abs(STORE['lp_rt_suzuka__suzukagp'] - 0.30005) < 1e-9, 'ウィンドウのボタンで 0.30005 にする')
+''',
+    'installer_removed_tuned': r'''
+-- ウィンドウで変えてから --goal-line なしで入れ直した: 変えた値のまま
+frames(15)
+check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.30005 * 5807 - 1.54)) < 0.01,
+  '--goal-line なしで入れ直しても、ウィンドウで変えた値は使い続ける')
+window()
+check(UI[2]:find('saved'), 'ウィンドウに saved と出す')
+''',
+    'layouts': r'''
+S.layout = 'east'
+frames(30)
+check(#MOVES == 0 and CALLS == 0, 'rt_suzuka でも suzukagp でないレイアウトでは、決まった値に移さない')
+check(M.builtinFor('RT_Suzuka', 'SuzukaGP') == 0.00065, '決まった値: 大文字と小文字は区別しない')
+check(M.builtinFor('rt_suzuka', '') == 0.00065 and M.builtinFor('rt_suzuka', nil) == 0.00065,
+  '決まった値: レイアウトが空のときは rt_suzuka の値')
+check(M.builtinFor('rt_suzuka', 'east') == nil and M.builtinFor('other', '') == nil, '決まった値: ほかのレイアウト・コースにはない')
+''',
+    'no_layout_fn': r'''
+ac.getTrackLayout = nil
+frames(15)
+check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.00065 * 5807 - 1.54)) < 0.01,
+  'ac.getTrackLayout がない CSP (レイアウトが空) でも rt_suzuka は 0.00065 に移す')
+''',
+    'broken_spline': r'''
+ac.trackProgressToWorldCoordinate = function(p) return vec(100, 0, 0) end
+frames(15)
+check(#MOVES == 0 and CALLS == 0, 'AI のラインの長さが 0 なら、0 で割らずに移さない')
+check(LOGS[#LOGS]:find('broken'), 'そのときはログに書く')
+local nan = 0 / 0
+ac.trackProgressToWorldCoordinate = function(p) return vec(nan, 0, 0) end
+PRESS = 'Move to goal line' window()
+check(#MOVES == 0 and CALLS == 0, 'AI のラインが NaN でも移さない')
+''',
+    'layout': r'''
+-- いちばん長いメッセージ (ゴールラインのないコースで「Move to goal line」を押したとき) で確かめる
+S.track = 'ks_nordschleife' S.layout = 'nordschleife'
+frames(15)
+PRESS = 'Move to goal line' window()
+window()
+check(UI[#UI]:find('No goal line'), 'メッセージを出す')
+local ok, why = fits()
+check(ok, string.format('ウィンドウ (%dx%d) にボタンと字が入る %s', WIN_W, WIN_H, why))
+local most = 0
+for _, row in ipairs(ROWS) do
+  local n = 0
+  for _, it in ipairs(row) do if it.kind == 'button' then n = n + 1 end end
+  most = math.max(most, n)
+end
+check(most <= 3, '1 行のボタンは 3 つまで (' .. most .. ')')
+''',
     'parse': r'''
 local t = '; x\r\n[rt_suzuka]\r\nLINE_PROGRESS=0.00065\r\n[rt_suzuka/east]\r\nLINE_PROGRESS = 0.5\r\n[other]\r\nLINE_PROGRESS=1.5\r\n'
 check(M.parseGoalIni(t, 'rt_suzuka', 'suzukagp') == 0.00065, 'goal_line.ini: コースの値 (CRLF でも読める)')
 check(M.parseGoalIni(t, 'rt_suzuka', 'east') == 0.5, 'goal_line.ini: レイアウトの値があればそれ')
 check(M.parseGoalIni(t, 'other', '') == nil, 'goal_line.ini: 0〜1 の外の値は使わない')
 check(M.parseGoalIni(nil, 'rt_suzuka', '') == nil, 'goal_line.ini がなければ nil')
+local g, src, act = M.resolve(nil, 0.2, 0.2, nil)
+check(g == nil and src == 'not set' and act == 'forget', 'resolve: 決まった値のないコースで goal_line.ini がなくなれば not set に戻す')
+g, src, act = M.resolve(nil, 0.2, 0.2, 0.00065)
+check(g == 0.00065 and src == 'built-in' and act == 'forget', 'resolve: 決まった値があればそれに戻す')
+g, src, act = M.resolve(nil, 0.25, 0.2, 0.00065)
+check(g == 0.25 and src == 'saved' and act == nil, 'resolve: ウィンドウで変えた値はそのまま')
+g, src, act = M.resolve(nil, -1, -1, nil)
+check(g == nil and src == 'not set' and act == nil, 'resolve: 何もなければ not set')
+g, src, act = M.resolve(0.4, 0.2, 0.2, nil)
+check(g == 0.4 and src == 'installer' and act == 'adopt', 'resolve: 入れ直して値が変わったら覚える')
 '''
 }
+
+
+def window_size():
+    """manifest.ini の [WINDOW_...] の SIZE (幅, 高さ)"""
+    with open(os.path.join(os.path.dirname(APP), 'manifest.ini'), encoding='utf-8') as f:
+        for line in f:
+            k, _, v = line.partition('=')
+            if k.strip().upper() == 'SIZE':
+                w, h = (int(x) for x in v.split(','))
+                return w, h
+    raise SystemExit('NG manifest.ini に SIZE がありません')
 
 
 def find_lua():
@@ -204,9 +329,12 @@ def main():
         print('NG Lua (luajit / lua5.1 / lua) がありません (Ubuntu なら sudo apt-get install luajit)')
         return 1
     fails = 0
-    store_runs = {'installer': 'installer', 'installer_again': 'installer', 'installer_new': 'installer'}
+    # 覚えた値を次へ渡す場合 (この順に動かす)
+    store_runs = {'installer', 'installer_again', 'installer_new', 'installer_removed', 'installer_back',
+                  'installer_removed_tuned'}
     inis = {'installer': '[rt_suzuka]\nLINE_PROGRESS=0.12345\n', 'installer_again': '[rt_suzuka]\nLINE_PROGRESS=0.12345\n',
-            'installer_new': '[rt_suzuka]\nLINE_PROGRESS=0.5\n'}
+            'installer_new': '[rt_suzuka]\nLINE_PROGRESS=0.5\n', 'installer_back': '[rt_suzuka]\nLINE_PROGRESS=0.3\n'}
+    win_w, win_h = window_size()
     with tempfile.TemporaryDirectory(prefix='ene1_lua_') as tmp:
         store_file = os.path.join(tmp, 'store.lua')
         for name, body in CASES.items():
@@ -227,7 +355,7 @@ def main():
                         'for k, v in pairs(STORE) do f:write(string.format("[%%q] = %%.17g, ", k, v)) end '
                         'f:write("}\\n") f:close()\n' % store_file.replace('\\', '/'))
             script = (pre + f'DIR = {app_dir.replace(chr(92), "/")!r}\nAPP = {APP.replace(chr(92), "/")!r}\n'
-                      + HARNESS + body + post)
+                      + f'WIN_W, WIN_H = {win_w}, {win_h}\n' + HARNESS + body + post)
             path = os.path.join(tmp, name + '.lua')
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(script)
