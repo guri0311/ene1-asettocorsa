@@ -11,7 +11,7 @@
 -- ゴールラインの位置はコース上の位置 0〜1 (Python アプリ ene1_kv40 の track pos で読む)。決め方 (上が先):
 --   1. 入れるスクリプトの -GoalLine / --goal-line (このフォルダの goal_line.ini。入れ直して値が変わったら、それを使う)
 --   2. ウィンドウのボタンで変えた値 (コースとレイアウトごとに覚える)
---   3. 決まった値 (BUILTIN。rt_suzuka の suzukagp は 0.00065: 2026-12-03 にチームが測った)
+--   3. 決まった値 (BUILTIN。rt_suzuka の suzukagp は 0.0525: 鈴鹿シミュの距離 0 = コントロールライン)
 --   -GoalLine なしで入れ直して goal_line.ini がなくなったら、前に入れるスクリプトが書いた値は忘れて 3 に戻す
 --   (ウィンドウで変えていれば、変えた値のまま)。
 --   どれもないコースでは、車を移さない (ウィンドウの「Use car pos」で、いまの位置をゴールラインにできる)。
@@ -24,9 +24,11 @@ local BACK_M = 1.54
 local STEP = 0.00005
 local WAIT_S = 0.5            -- 移すまで待つ時間 (物理が動き出すのを待つ)
 -- 決まった値。キーは小文字の「コース/レイアウト」(レイアウトが空のときは「コース」だけ)。
--- rt_suzuka の suzukagp は 0.00065 (2026-12-03 にチームが測った)。レイアウトが空のとき (CSP の版によって
--- ac.getTrackLayout がない) も同じ値にする。rt_suzuka のほかのレイアウトには使わない
-local BUILTIN = { ['rt_suzuka/suzukagp'] = 0.00065, ['rt_suzuka'] = 0.00065 }
+-- rt_suzuka の suzukagp は 0.0525。鈴鹿シミュ (大会資料の標高図) の距離 0 = コントロールラインの位置で、AI のラインの
+-- 標高を大会資料の図に重ねて決めた (2026-12-04)。AC のコースの計測ライン (0.00065。2026-12-03 にチームが測った) は、
+-- そこから約 300m 手前のスタートライン側にある。レイアウトが空のとき (CSP の版によって ac.getTrackLayout がない) も
+-- 同じ値にする。rt_suzuka のほかのレイアウトには使わない。Python アプリ (ene1_kv40) も同じ値を持っている
+local BUILTIN = { ['rt_suzuka/suzukagp'] = 0.0525, ['rt_suzuka'] = 0.0525 }
 
 local M = {}                  -- テスト (tools/test_lua_app.py) から中を見るための入れ物
 
@@ -83,7 +85,7 @@ end
 
 -- goal_line.ini (入れるスクリプトが書く):
 --   [rt_suzuka]
---   LINE_PROGRESS=0.00065
+--   LINE_PROGRESS=0.0525
 -- [コース] か [コース/レイアウト] の LINE_PROGRESS (0 以上 1 より小さい数)。なければ nil
 function M.parseGoalIni(text, track, layout)
   if not text then return nil end

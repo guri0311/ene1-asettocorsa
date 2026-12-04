@@ -14,7 +14,7 @@
       借りられる車の一覧
   python3 tools/install_car.py --remove
       入れた Ene-1 の車とアプリを消す (このスクリプトで入れたものだけ)
-  python3 tools/install_car.py --donor abarth500 --goal-line 0.00065
+  python3 tools/install_car.py --donor abarth500 --goal-line 0.0525
       ゴールラインの位置 (コース上の位置 0〜1) を、車を移す Lua アプリ (apps/lua/ene1_start) に渡す
   --donor-model を付けると、3D モデルも借りる車のものにする (前のやり方)
   --dry-run を付けると、何をするかだけ表示してファイルは変えない
@@ -384,7 +384,7 @@ def install(args, ac):
               '走っているときに右のアプリのバーから開いてください。ログは apps/python/ene1_kv40/logs/ にたまります。')
         print('スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps/lua/ene1_start) が、セッションの始まりと'
               'ピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。'
-              'ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.00065 で、ほかのコースは --goal-line かアプリのウィンドウで決めます。')
+              'ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.0525 (コントロールライン) で、ほかのコースは --goal-line かアプリのウィンドウで決めます。')
 
 
 def track_surfaces(track_dir):
@@ -574,7 +574,7 @@ def main():
                     help=f'--goal-line を使うコースのフォルダ名。前のバージョンがコースに入れたものも、このコースで戻す (既定 {DEFAULT_TRACK})')
     ap.add_argument('--goal-line', type=float, default=None,
                     help='ゴールラインの位置 (コース上の位置 0〜1。アプリ ene1_kv40 の track pos で読んだ値)。'
-                         '省略するか負の数なら渡さない (Lua アプリの決まった値: rt_suzuka は 0.00065)')
+                         '省略するか負の数なら渡さない (Lua アプリの決まった値: rt_suzuka は 0.0525)')
     ap.add_argument('--no-track', action='store_true',
                     help='コースのことは何もしない (ゴールラインの位置を渡さない。前のバージョンがコースに入れたものも戻さない)')
     ap.add_argument('--list-donors', action='store_true', help='借りられる車の一覧')

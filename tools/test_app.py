@@ -17,6 +17,9 @@ AC は使わない。AC の中の本当の動き (acsys.CS.KersInput がある�
     新しいログを作る。ゴールラインの手前 (Lua アプリ ene1_start が置く所) から走り出してラインを越えたとき
     (0 周目のまま周の時間が 0 に戻る) はやり直しにしない
   - 一時停止のあとの長いフレームで、mAh・ERS・時間が跳ね上がらない
+  - ゴールラインからゴールラインまでの周 (goal lap): 前に進んでゴールラインを越えるたびに数え、その周の時間と mAh を出す。
+    ゴールラインは Lua アプリの goal_line.ini (レイアウトの値が先) > 決まった値 (rt_suzuka の suzukagp は 0.0525)。
+    車を移した (大きく跳んだ)・止まっている・後ろに進んだときは数えない。AC の計測ラインを越えても数えない
   - ログ: 10 Hz で、フレームの時間がずれても行の数がずれない。UTF-8 で書く。ほかの車では何もしない
 """
 
@@ -89,6 +92,8 @@ class FakeAC(object):
         self.listeners = {}
         self.no_kers = False
         self.in_pit = False
+        self.track = 'rt_suzuka'
+        self.layout = 'suzukagp'
 
     def _id(self):
         self.next_id += 1
@@ -131,6 +136,12 @@ class FakeAC(object):
 
     def getCarName(self, i):
         return self.car
+
+    def getTrackName(self, i):
+        return self.track
+
+    def getTrackConfiguration(self, i):
+        return self.layout
 
     def isCarInPit(self, i):
         return 1 if self.in_pit else 0
@@ -214,6 +225,7 @@ def main():
         app.acShutdown()
 
         test_goal_line_start(app_dir)
+        test_goal_lap(app_dir, acdir)
 
         # ほかの車では何もしない
         fake2 = FakeAC()
@@ -530,6 +542,105 @@ def test_goal_line_start(app_dir):
     except Exception as e:
         check(False, 'ac.isCarInPit がない AC でも止まらない: %r' % e)
     app.acShutdown()
+
+
+def test_goal_lap(app_dir, acdir):
+    fake = FakeAC()
+    app = load_app(fake, app_dir)
+    app.acMain('1.16')
+    check(app.goal == 0.0525 and app.goal_src == 'built-in', 'rt_suzuka の suzukagp のゴールラインは決まった値 0.0525')
+    st = dict(Gear=2, Gas=1.0, RPM=1500, KersInput=0.0, Brake=0.0, LapCount=0)
+    # ピットから Lua アプリがゴールラインの手前に移す (大きく跳ぶ・止まっている): 数えない
+    frame(app, fake, 0.033, SpeedKMH=0.0, NormalizedSplinePosition=0.95, LapTime=100, **st)
+    frame(app, fake, 0.033, SpeedKMH=0.0, NormalizedSplinePosition=0.0522, LapTime=133, **st)
+    check(app.goal_lap == 0, '車を移しても (大きく跳ぶ) 数えない')
+    # 止まったまま少し揺れてラインを越えても数えない
+    frame(app, fake, 0.033, SpeedKMH=0.2, NormalizedSplinePosition=0.05252, LapTime=166, **st)
+    frame(app, fake, 0.033, SpeedKMH=0.2, NormalizedSplinePosition=0.05248, LapTime=200, **st)
+    check(app.goal_lap == 0, '止まっている (1 km/h より遅い) ときは数えない')
+    # 走り出してラインを越える: 1 周目が始まる
+    pos, lap_ms, after = 0.05248, 200, 0
+    while pos < 0.0530:
+        pos += 0.00002
+        lap_ms += 33
+        frame(app, fake, 0.033, SpeedKMH=12.0, NormalizedSplinePosition=pos % 1.0, LapTime=lap_ms, **st)
+        if app.goal_lap == 1:
+            after += 1                   # このループで、ラインを越えたあとのフレーム
+    check(app.goal_lap == 1 and app.last_goal_lap_s is None, '前に進んでラインを越えると goal lap 1 が始まる')
+    t_start, mah_start = app.goal_t0, app.goal_mah0
+    # 1 周走る (0.0002 ずつ = 約 1.15 m/フレーム)。AC の計測ライン (0.00065) で周の時間が 0 に戻っても数えない
+    frames = 0
+    while True:
+        pos += 0.0002
+        frames += 1
+        lap_ms += 33
+        p = pos % 1.0
+        if frames == int((1.00065 - 0.0530) / 0.0002):
+            lap_ms = 0
+            st['LapCount'] = 1
+        frame(app, fake, 0.033, SpeedKMH=120.0, NormalizedSplinePosition=p, LapTime=lap_ms, **st)
+        if app.goal_lap == 1 and frames == int((1.00065 - 0.0530) / 0.0002) + 5:
+            check(True, 'AC の計測ラインを越えても (周の時間が 0 に戻っても) goal lap は 1 のまま')
+        if app.goal_lap >= 2 or frames > 6000:
+            break
+    check(app.goal_lap == 2, 'もう一度ラインを越えると goal lap 2 (%d フレーム)' % frames)
+    check(app.last_goal_lap_s is not None and abs(app.last_goal_lap_s - (app.goal_t0 - t_start)) < 1e-9
+          and abs(app.last_goal_lap_s - (after - 1 + frames) * 0.033) < 0.05,
+          '前の周の時間 = ラインからラインまで (%.2f s)' % (app.last_goal_lap_s or 0))
+    check(app.last_goal_lap_mah is not None and app.last_goal_lap_mah > 0
+          and abs(app.last_goal_lap_mah - (app.goal_mah0 - mah_start)) < 1e-9, '前の周の mAh も出す')
+    texts = ' '.join(str(x) for x in fake.texts.values())
+    check('goal lap 2' in texts and 'last ' in texts, '画面に goal lap と前の周を出す')
+    # 後ろに進んで越えても数えない
+    frame(app, fake, 0.033, SpeedKMH=5.0, NormalizedSplinePosition=0.0524, LapTime=lap_ms, **st)
+    check(app.goal_lap == 2, '後ろに進んでラインを越えても数えない')
+    # ログの列
+    app.log_file.flush()
+    with open(app.log_path, encoding='utf-8') as f:
+        rows = [r.split(',') for r in f.read().splitlines()]
+    i = rows[0].index('goal_lap')
+    check(rows[0][-3:] == ['goal_lap', 'goal_lap_time_s', 'goal_lap_mah'], 'ログの最後に goal lap の列')
+    laps = [int(r[i]) for r in rows[1:]]
+    check(1 in laps and all(b >= a for a, b in zip(laps, laps[1:])), 'ログの goal_lap は 0 から増えていく')
+    # やり直しで 0 に戻す
+    frame(app, fake, 0.033, Gear=2, Gas=0.0, RPM=0, SpeedKMH=0.0, NormalizedSplinePosition=0.0522, LapTime=0,
+          LapCount=1, KersInput=0.0)
+    check(app.goal_lap == 0 and app.last_goal_lap_s is None, 'やり直すと goal lap も 0 に戻す')
+    app.acShutdown()
+
+    # goal_line.ini (入れるスクリプトの -GoalLine) があればそれを使う。レイアウトの値が先
+    lua_dir = os.path.join(acdir, 'apps', 'lua', 'ene1_start')
+    os.makedirs(lua_dir)
+    with open(os.path.join(lua_dir, 'goal_line.ini'), 'w', encoding='ascii') as f:
+        f.write('; x\r\n[rt_suzuka]\r\nLINE_PROGRESS=0.2\r\n[rt_suzuka/suzukagp]\r\nLINE_PROGRESS = 0.3\r\n'
+                '[other]\r\nLINE_PROGRESS=1.5\r\n')
+    fake = FakeAC()
+    app = load_app(fake, app_dir)
+    app.acMain('1.16')
+    check(app.goal == 0.3 and app.goal_src == 'installer', 'goal_line.ini のレイアウトの値を使う')
+    app.acShutdown()
+    fake = FakeAC()
+    fake.layout = ''
+    app = load_app(fake, app_dir)
+    app.acMain('1.16')
+    check(app.goal == 0.2, 'レイアウトが空なら goal_line.ini のコースの値')
+    app.acShutdown()
+    fake = FakeAC()
+    fake.track, fake.layout = 'other', ''
+    app = load_app(fake, app_dir)
+    app.acMain('1.16')
+    check(app.goal is None, '0〜1 の外の値は使わない')
+    frame(app, fake, 0.033, Gear=2, Gas=1.0, RPM=1500, SpeedKMH=50.0, NormalizedSplinePosition=0.5, LapTime=0)
+    frame(app, fake, 0.033, Gear=2, Gas=1.0, RPM=1500, SpeedKMH=50.0, NormalizedSplinePosition=0.5002, LapTime=33)
+    check(app.goal_lap == 0 and any('not set' in str(x) for x in fake.texts.values()),
+          'ゴールラインのないコースでは数えず、そう出す')
+    app.acShutdown()
+    os.remove(os.path.join(lua_dir, 'goal_line.ini'))
+    check(app.builtin_goal('RT_Suzuka', 'SuzukaGP') == 0.0525 and app.builtin_goal('rt_suzuka', 'east') is None,
+          '決まった値: 大文字と小文字は区別しない、ほかのレイアウトにはない')
+    # Lua アプリと同じ決まった値か
+    lua = open(os.path.join(ROOT, 'apps', 'lua', 'ene1_start', 'ene1_start.lua'), encoding='utf-8').read()
+    check("['rt_suzuka/suzukagp'] = 0.0525, ['rt_suzuka'] = 0.0525" in lua, 'Lua アプリ (ene1_start) と同じ決まった値')
 
 
 if __name__ == '__main__':

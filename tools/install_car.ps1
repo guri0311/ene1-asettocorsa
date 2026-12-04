@@ -47,7 +47,7 @@ param(
     # -GoalLine を使うコースのフォルダ名。前のバージョンがコースに入れたものも、このコースで戻す
     [string]$Track = 'rt_suzuka',
     # ゴールラインの位置 (コース上の位置 0〜1。アプリ ene1_kv40 の track pos で読んだ値)。
-    # 省略するか負の数なら渡さない (Lua アプリの決まった値: rt_suzuka のレイアウト suzukagp は 0.00065)
+    # 省略するか負の数なら渡さない (Lua アプリの決まった値: rt_suzuka のレイアウト suzukagp は 0.0525)
     [double]$GoalLine = -1,
     # コースのことは何もしない (ゴールラインの位置を渡さない。前のバージョンがコースに入れたものも戻さない)
     [switch]$NoTrack,
@@ -603,7 +603,7 @@ function Install-Cars([string]$AcDir) {
         Say 'Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
         Say '1 速 = 24V、2 速 = 48V です。走り出す前にシフトアップを 1 回押して 1 速に入れてください (約 52km/h で 2 速に上げ、約 47km/h より遅くなったら 1 速に戻すのがいちばん速い)。'
         Say '可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、走っているときに右のアプリのバーから開いてください。ログは apps\python\ene1_kv40\logs\ にたまります。'
-        Say 'スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps\lua\ene1_start) が、セッションの始まりとピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.00065 で、ほかのコースは -GoalLine かアプリのウィンドウで決めます。'
+        Say 'スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps\lua\ene1_start) が、セッションの始まりとピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.0525 (コントロールライン) で、ほかのコースは -GoalLine かアプリのウィンドウで決めます。'
     }
 }
 

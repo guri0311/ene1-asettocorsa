@@ -143,7 +143,7 @@ check(#MOVES == 0, 'すぐには移さない (0.5 秒待つ)')
 frames(10)
 check(#MOVES == 1, 'セッションが始まったら 1 回移す')
 local m = MOVES[1]
-check(m and m.i == 0 and math.abs(m.pos.x - (0.00065 * 5807 - 1.54)) < 0.01, 'rt_suzuka は決まった値 0.00065 の 1.54m 手前')
+check(m and m.i == 0 and math.abs(m.pos.x - (0.0525 * 5807 - 1.54)) < 0.01, 'rt_suzuka は決まった値 0.0525 の 1.54m 手前')
 check(m and m.dir.x < -0.99, '向きは進む向きと逆に渡す (2026-12-03 にチームが確かめた形)')
 S.inPit = false frames(40)
 check(#MOVES == 1, '走っている間は移さない')
@@ -184,7 +184,7 @@ check(#MOVES == 0, 'ほかの車のときは何もしない')
     'other_track': r'''
 S.track = 'ks_nordschleife' S.layout = ''
 frames(30)
-check(#MOVES == 0 and CALLS == 0, 'ゴールラインを決めていないコースでは移さない (0.00065 に移さない)')
+check(#MOVES == 0 and CALLS == 0, 'ゴールラインを決めていないコースでは移さない (0.0525 に移さない)')
 S.spline = 0.4321
 PRESS = 'Use car pos' window()
 check(math.abs(STORE['lp_ks_nordschleife'] - 0.4321) < 1e-9, '「Use car pos」でいまの位置をこのコースのゴールラインにする')
@@ -222,8 +222,8 @@ check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.5 * 5807 - 1.54)) < 0.01, '�
     'installer_removed': r'''
 -- 前は --goal-line 0.5 で入れた (覚えた値 0.5 のまま)。--goal-line なしで入れ直すと goal_line.ini がない
 frames(15)
-check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.00065 * 5807 - 1.54)) < 0.01,
-  '--goal-line なしで入れ直したら、前に入れるスクリプトが書いた値を忘れて決まった値 (0.00065) に戻す')
+check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.0525 * 5807 - 1.54)) < 0.01,
+  '--goal-line なしで入れ直したら、前に入れるスクリプトが書いた値を忘れて決まった値 (0.0525) に戻す')
 check(STORE['lp_rt_suzuka__suzukagp'] == -1 and STORE['inst_rt_suzuka__suzukagp'] == -1, '覚えた値を消す')
 window()
 check(UI[2]:find('built%-in'), 'ウィンドウに built-in と出す')
@@ -246,16 +246,16 @@ check(UI[2]:find('saved'), 'ウィンドウに saved と出す')
 S.layout = 'east'
 frames(30)
 check(#MOVES == 0 and CALLS == 0, 'rt_suzuka でも suzukagp でないレイアウトでは、決まった値に移さない')
-check(M.builtinFor('RT_Suzuka', 'SuzukaGP') == 0.00065, '決まった値: 大文字と小文字は区別しない')
-check(M.builtinFor('rt_suzuka', '') == 0.00065 and M.builtinFor('rt_suzuka', nil) == 0.00065,
+check(M.builtinFor('RT_Suzuka', 'SuzukaGP') == 0.0525, '決まった値: 大文字と小文字は区別しない')
+check(M.builtinFor('rt_suzuka', '') == 0.0525 and M.builtinFor('rt_suzuka', nil) == 0.0525,
   '決まった値: レイアウトが空のときは rt_suzuka の値')
 check(M.builtinFor('rt_suzuka', 'east') == nil and M.builtinFor('other', '') == nil, '決まった値: ほかのレイアウト・コースにはない')
 ''',
     'no_layout_fn': r'''
 ac.getTrackLayout = nil
 frames(15)
-check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.00065 * 5807 - 1.54)) < 0.01,
-  'ac.getTrackLayout がない CSP (レイアウトが空) でも rt_suzuka は 0.00065 に移す')
+check(#MOVES == 1 and math.abs(MOVES[1].pos.x - (0.0525 * 5807 - 1.54)) < 0.01,
+  'ac.getTrackLayout がない CSP (レイアウトが空) でも rt_suzuka は 0.0525 に移す')
 ''',
     'broken_spline': r'''
 ac.trackProgressToWorldCoordinate = function(p) return vec(100, 0, 0) end

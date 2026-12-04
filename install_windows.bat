@@ -10,7 +10,7 @@ rem   -Donor abarth500    car to borrow the sound, collider and driver from (ask
 rem   -DonorModel         use the 3D model of the donor car instead of model\ene1_kv40.kn5
 rem   -SoundDonor <car>   borrow only the sound from another car
 rem   -AC "<folder>"      the assettocorsa folder (found from Steam if not given)
-rem   -GoalLine 0.00065   goal line as track progress 0-1 for the Lua app (rt_suzuka suzukagp: built in)
+rem   -GoalLine 0.0525    goal line as track progress 0-1 for the Lua app (rt_suzuka suzukagp: built in)
 rem   -Track rt_suzuka    track for -GoalLine; also undoes the track changes of older versions
 rem   -NoTrack            do nothing about the track
 rem   -SkinFromDonor  -NoSound  -ListDonors  -Remove  -DryRun

@@ -19,6 +19,12 @@
 # while the car stands still or is in the pit box) resets the mAh and starts a new log file (not when
 # nothing has been used yet). Crossing the goal line (the lap time goes back to 0 while driving: on the
 # out lap from the start of the Lua app ene1_start the lap count stays 0) is not a restart.
+# Ene-1 times a lap from goal line to goal line. AC times it from the track's own timing line, which is
+# not the goal line on every track (rt_suzuka: about 300 m before it), so this app times the goal lap
+# itself: each time the car drives forward over the goal line (track pos 0-1, the same value as the Lua
+# app: its goal_line.ini from the installer, else GOAL_BUILTIN), the goal lap count goes up and the goal
+# lap time and its mAh start again. A value changed only in the window of the Lua app is not seen here:
+# pass it with -GoalLine / --goal-line.
 #
 # Written for the Python 3.3 inside AC: no f-strings. Labels are ASCII (AC fonts lack Japanese).
 
@@ -35,7 +41,14 @@ STOP_KMH = 2.0        # km/h: slower = standing still (a restart puts the car ba
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(APP_DIR, 'logs')
 COLUMNS = ['time_s', 'lap', 'lap_time_s', 'spline', 'speed_kmh', 'gear', 'pack', 'field_step',
-           'gas', 'brake', 'rpm', 'battery_a', 'motor_a', 'mah_24v', 'ers', 'x', 'y', 'z']
+           'gas', 'brake', 'rpm', 'battery_a', 'motor_a', 'mah_24v', 'ers', 'x', 'y', 'z',
+           'goal_lap', 'goal_lap_time_s', 'goal_lap_mah']
+# the goal line of the Lua app ene1_start when no goal_line.ini names this track (keep the same as its
+# BUILTIN). rt_suzuka suzukagp: 0.0525 = distance 0 of the Suzuka sim (the control line), found by laying
+# the height of the AI line over the height chart of the race rules (2026-12-04)
+GOAL_BUILTIN = {'rt_suzuka/suzukagp': 0.0525, 'rt_suzuka': 0.0525}
+GOAL_MAX_STEP = 0.01   # track pos: a longer jump in one frame is a move (the Lua app, the pits), not driving
+GOAL_MIN_KMH = 1.0     # km/h: slower is not driving over the line (a car put on the line stands still)
 
 app = None
 labels = {}
@@ -52,6 +65,14 @@ rows_since_flush = 0
 last_lap = None
 last_lap_ms = None
 ers_j = 0.0
+goal = None
+goal_src = 'not set'
+last_spline = None
+goal_lap = 0           # 0 = not over the goal line yet; 1 = on the first goal lap
+goal_t0 = 0.0
+goal_mah0 = 0.0
+last_goal_lap_s = None
+last_goal_lap_mah = None
 
 
 def find_table():
@@ -174,6 +195,97 @@ def is_restart(lap, lap_ms, kmh):
     return False
 
 
+def parse_goal_ini(text, track, layout):
+    """LINE_PROGRESS of [track] or [track/layout] (the layout wins) in goal_line.ini of the Lua app,
+    0 <= x < 1, else None (the same rules as M.parseGoalIni of ene1_start.lua)"""
+    if not text:
+        return None
+    found, found_layout, section = None, None, None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith('[') and line.endswith(']'):
+            section = line[1:-1].lower()
+        elif section and not line.startswith(';') and '=' in line:
+            k, v = line.split('=', 1)
+            if k.strip().upper() != 'LINE_PROGRESS':
+                continue
+            try:
+                x = float(v.strip())
+            except ValueError:
+                continue
+            if not (0 <= x < 1):
+                continue
+            if section == track.lower():
+                found = x
+            if layout and section == (track + '/' + layout).lower():
+                found_layout = x
+    return found_layout if found_layout is not None else found
+
+
+def builtin_goal(track, layout):
+    key = track.lower()
+    if layout:
+        key += '/' + layout.lower()
+    return GOAL_BUILTIN.get(key)
+
+
+def track_names():
+    """(track folder, layout) of this session ('' when this AC does not say)"""
+    names = []
+    for fn in ('getTrackName', 'getTrackConfiguration'):
+        try:
+            names.append(str(getattr(ac, fn)(0) or ''))
+        except Exception:
+            names.append('')
+    return names[0], names[1]
+
+
+def load_goal():
+    """(goal line track pos or None, where it came from)"""
+    track, layout = track_names()
+    p = os.path.join(APP_DIR, '..', '..', 'lua', 'ene1_start', 'goal_line.ini')
+    try:
+        with open(p, 'r', encoding='utf-8') as f:
+            x = parse_goal_ini(f.read(), track, layout)
+    except Exception:
+        x = None
+    if x is not None:
+        return x, 'installer'
+    x = builtin_goal(track, layout)
+    if x is not None:
+        return x, 'built-in'
+    return None, 'not set'
+
+
+def crossed_goal(prev, now, kmh):
+    """True when the car drove forward over the goal line between two frames"""
+    if goal is None or prev is None or kmh < GOAL_MIN_KMH:
+        return False
+    step = (now - prev) % 1.0
+    if not (0.0 < step < GOAL_MAX_STEP):
+        return False
+    ahead = (goal - prev) % 1.0
+    return 0.0 < ahead <= step
+
+
+def on_goal_line():
+    """the car is over the goal line: end the goal lap (if one was running) and start the next"""
+    global goal_lap, goal_t0, goal_mah0, last_goal_lap_s, last_goal_lap_mah
+    if goal_lap >= 1:
+        last_goal_lap_s = t_total - goal_t0
+        last_goal_lap_mah = mah - goal_mah0
+        ac.log('ene1_kv40: goal lap %d %.3f s %.1f mAh' % (goal_lap, last_goal_lap_s, last_goal_lap_mah))
+    goal_lap += 1
+    goal_t0 = t_total
+    goal_mah0 = mah
+
+
+def fmt_lap(s):
+    if s is None:
+        return '-'
+    return '%d:%06.3f' % (int(s // 60), s - 60 * int(s // 60))
+
+
 def add_label(name, x, y, size):
     l = ac.addLabel(app, '')
     ac.setPosition(l, x, y)
@@ -214,11 +326,16 @@ def close_log():
 
 def reset_session():
     """A new session (restart): start the mAh, the time and the log again"""
-    global mah, t_total, t_log, ers_j
+    global mah, t_total, t_log, ers_j, goal_lap, goal_t0, goal_mah0, last_goal_lap_s, last_goal_lap_mah
     mah = 0.0
     t_total = 0.0
     t_log = 0.0
     ers_j = 0.0
+    goal_lap = 0
+    goal_t0 = 0.0
+    goal_mah0 = 0.0
+    last_goal_lap_s = None
+    last_goal_lap_mah = None
     if logging_on and is_ours:
         close_log()
         open_log()
@@ -240,16 +357,18 @@ def update_button():
 
 
 def acMain(ac_version):
-    global app, btn_log, table, is_ours
+    global app, btn_log, table, is_ours, goal, goal_src
     app = ac.newApp('ene1_kv40')
-    ac.setSize(app, 260, 210)
+    ac.setSize(app, 260, 250)
     ac.setTitle(app, 'Ene-1 field')
     add_label('pack', 10, 30, 20)
     add_label('step', 10, 55, 44)
     add_label('amps', 10, 110, 16)
     add_label('mah', 10, 130, 16)
     add_label('spline', 10, 150, 14)
-    add_label('info', 10, 185, 12)
+    add_label('goal', 10, 170, 14)
+    add_label('lastlap', 10, 190, 14)
+    add_label('info', 10, 225, 12)
     btn_log = ac.addButton(app, '')
     ac.setPosition(btn_log, 170, 30)
     ac.setSize(btn_log, 80, 24)
@@ -260,6 +379,9 @@ def acMain(ac_version):
     except Exception as e:
         table = None
         ac.log('ene1_kv40: cannot read table: ' + repr(e))
+    goal, goal_src = load_goal()
+    if is_ours:
+        ac.log('ene1_kv40: goal line %s (%s)' % ('-' if goal is None else '%.5f' % goal, goal_src))
     if not is_ours:
         ac.setText(labels['info'], 'not Ene-1 KV-40: nothing to do')
     elif not table:
@@ -271,7 +393,7 @@ def acMain(ac_version):
 
 
 def acUpdate(deltaT):
-    global t_total, t_log, mah, rows_since_flush, last_lap, last_lap_ms, ers_j
+    global t_total, t_log, mah, rows_since_flush, last_lap, last_lap_ms, ers_j, last_spline
     if not is_ours:
         return
     lap = ac.getCarState(0, acsys.CS.LapCount)
@@ -313,7 +435,20 @@ def acUpdate(deltaT):
     ac.setText(labels['mah'], '%.0f mAh (24V basis)' % mah)
     # track position 0-1 (for the goal line of the Lua app ene1_start: -GoalLine / --goal-line)
     spline = ac.getCarState(0, acsys.CS.NormalizedSplinePosition)
-    ac.setText(labels['spline'], 'track pos %.5f' % spline)
+    if crossed_goal(last_spline, spline, kmh):
+        on_goal_line()
+    last_spline = spline
+    ac.setText(labels['spline'], 'track pos %.5f   goal %s' % (spline, '-' if goal is None else '%.5f' % goal))
+    if goal is None:
+        ac.setText(labels['goal'], 'goal line not set (-GoalLine)')
+    elif goal_lap == 0:
+        ac.setText(labels['goal'], 'goal lap -  (not over the line yet)')
+    else:
+        ac.setText(labels['goal'], 'goal lap %d  %s  %.0f mAh' % (goal_lap, fmt_lap(t_total - goal_t0), mah - goal_mah0))
+    if last_goal_lap_s is not None:
+        ac.setText(labels['lastlap'], 'last  %s  %.0f mAh' % (fmt_lap(last_goal_lap_s), last_goal_lap_mah))
+    else:
+        ac.setText(labels['lastlap'], '')
     if log_file:
         ac.setText(labels['info'], os.path.basename(log_path))
 
@@ -331,6 +466,8 @@ def acUpdate(deltaT):
         '%.3f' % gas, '%.3f' % ac.getCarState(0, acsys.CS.Brake), '%.0f' % rpm,
         '%.2f' % ib, '%.2f' % im, '%.1f' % mah, '1' if boost else '0',
         '%.2f' % pos[0], '%.2f' % pos[1], '%.2f' % pos[2],
+        '%d' % goal_lap, '%.3f' % (t_total - goal_t0 if goal_lap else 0.0),
+        '%.1f' % (mah - goal_mah0 if goal_lap else 0.0),
     ]
     try:
         log_file.write(','.join(row) + '\n')
