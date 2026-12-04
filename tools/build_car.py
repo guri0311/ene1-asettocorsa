@@ -2,13 +2,14 @@
 """Ene-1 KV-40 の Assetto Corsa car mod のデータを作る
 
 使い方:
-  python3 tools/build_car.py                          content/cars/ に 2 台分 (3 輪と 4 輪) を書き出す
+  python3 tools/build_car.py                          content/cars/ に車 (3 輪の ene1_kv40) を書き出す
   python3 tools/build_car.py --set cdA=0.04           値を変えて作り直す (名前は下の PARAMS)
   python3 tools/build_car.py --list                   値と出どころの一覧を出す
   python3 tools/build_car.py --check                  リポジトリの content/cars/ が、いまの値で作ったものと同じか確かめる (CI 用)
 
 値の多くは、guri0311/ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim/suzuka-sim.js) と同じ。
-鈴鹿シミュの値を変えたら、ここも合わせる。3D モデルは作らない (tools/install_car.py でほかの車から借りる)。
+鈴鹿シミュの値を変えたら、ここも合わせる。3D モデルは model/ にあるもの (チームのカウルから作った) で、ここでは作らない。
+音・当たり判定・ドライバーは tools/install_car.py がほかの車から借りる。
 
 書き出す ini と lut は ASCII だけで、コメントは行の頭の ';' にする (AC の読み取りに合わせる。
 値の後ろにコメントを書くと、ファイル名に空白が付くことがある)。
@@ -67,9 +68,10 @@ PARAM_TABLE = [
     # ---- AC のためだけの値 ----
     ('ersBoostA', 12.0, 'A', 'チーム',
      'ERS (KERS のボタン) を押している間の電池の電流の上限 (鈴鹿シミュの「上りだけ 12A」。2026-11-30 にチームから)'),
-    ('ersKjPerLap', 1.25, 'kJ', '見積もり',
-     'ERS で 1 周に足せる仕事 (ブレーカーの熱の代わり)。鈴鹿シミュの「上りだけ 12A」で、12A と 10A の力の差 x 速さを '
-     '1 周で足したもの (約 48 秒ぶんで 1.24kJ。2026-12-03 に計算)'),
+    ('ersKjPerLap', None, 'kJ', '計算',
+     'ERS で 1 周に足せる仕事 (ブレーカーの熱の代わり)。省略 (None) なら鈴鹿シミュの「上りだけ 12A」(boostA = ersBoostA、'
+     '24V と 48V を切り替え、電池の状態は acBatteryUsed に固定、1 回目) で、12A に上げて増えた力 x 速さ を 1 周で足したもの '
+     '(上りで約 48 秒、約 1.78kJ)。--set ersKjPerLap=1.5 のように決めた値も入れられる'),
     ('acBatteryUsed', 0.17, '', '見積もり',
      'AC のモーターの力を決める電池の状態 (使った割合)。0.17 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (24V と 48V を切り替え、可変界磁は自動で 6:19) と同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
@@ -96,7 +98,7 @@ PARAM_TABLE = [
     ('hubHz', 50.0, 'Hz', '見積もり',
      'サスペンションはない (チーム)。AC にはばねが要るので、ばね下の振動数がこの値になる硬さにする '
      '(AC が安定して計算できる範囲でいちばん硬い。上下に揺れるのはほとんどタイヤのつぶれ)'),
-    ('minTurnRadiusM', 8.0, 'm', 'チーム', '最小回転半径。前輪の切れ角は asin(ホイールベース / これ) で約 8.8 度'),
+    ('minTurnRadiusM', 8.0, 'm', 'チーム', '最小回転半径。前輪の切れ角は asin(ホイールベース / これ) で約 7.8 度'),
     ('steerLockDeg', 90.0, 'deg', '見積もり', 'ハンドルを片側に回せる角度 (AC のハンドルの回る範囲)'),
     ('frontBrakeNm', 60.0, 'N*m', '見積もり',
      '前 2 輪のディスクブレーキ 1 つの強さ (いちばん強く握ったとき)。前 2 輪がディスクで後輪がワイヤーなのはチーム'),
@@ -126,6 +128,17 @@ RPM_MAX = 3400
 
 # 見積もりの寸法 [m]: ステアリングのアームの長さ
 STEER_ARM = 0.07
+
+# サスペンションのアームの長さ (横の長さ) [m] (見積もり。本物にはサスペンションがない)。前は車体の内側へ。
+# 後ろは 2 本の AC のタイヤが 2cm しか離れていないので、内側へのばすと車の真ん中を越えて反対側に出る。
+# そこで後ろは外側へのばす (後輪を両側からはさむフレームのつもり。長さと形は前と同じで、左右を逆にしただけ)
+SUSP_ARM_M = 0.12
+
+# 3D モデル (model/ene1_kv40.kn5。model/src/build.py がチームのカウルから作った) の形のうち、カメラの位置に使うもの [m]。
+# 先端の位置は noseToFrontAxleM から決まる (kn5 の先端 Z = +1.282 と合う)
+MODEL_NOSE_TIP_Y = 0.161          # 先端の地面からの高さ
+MODEL_CANOPY_FROM_NOSE = 0.705    # キャノピー (前の透明な所) の真ん中の後ろの端: 先端から後ろへ (kn5 の Z = +0.577)
+MODEL_CANOPY_Y = 0.448            # その 5cm 前のキャノピーの高さ (真ん中)
 
 # AC の空気の密度は気温で決まり (1.2922 - 0.0041 x 気温)、エンジン (ここではモーター) のトルクにも
 # 密度 x 0.8263 が掛かる。20C でトルクの係数がちょうど 1 になるので、AC は 20C で走らせる前提にし、
@@ -238,11 +251,18 @@ def gears_48v(P, curve):
                 hi = v
         v_top = lo
         f_ac = lambda g: m.interp(curve, v_top / rw * final * g * 60 / (2 * math.pi)) * g * final / rw
-        # 大きいギア比から下げていき、AC の力が抵抗に届くいちばん大きいギア比 (電圧の壁のところ) を探す
-        g = 1.0
-        while g > 0.05 and f_ac(g) < res(v_top):
-            g -= 0.0001
-        out.append(round(g, 4))
+        # 大きいギア比から下げていき、AC の力が抵抗に届くいちばん大きいギア比 (電圧の壁のところ) を探す。
+        # ドリブンの歯が小さい (52T 以下) と、平らな所の 48V の全開は電流で決まり (電圧の壁より手前)、48V のほうが
+        # 銅損が小さいぶん、24V の power.lut のどこを使っても力が少しだけ届かない。そのときは、平らな所の全開の速さで
+        # AC の力がいちばん大きくなるギア比にする (前は 0.05 まで下げてしまった)。power.lut の出力は 1600〜2450rpm で
+        # ほぼ平ら (差 0.3% ほど) なので、いちばん大きい力から 0.2% 以内のうち、いちばん大きいギア比 (電圧の壁に近い所。
+        # 遅い所の力が大きい) を選ぶ
+        grid = [round(1.0 - 0.0001 * i, 4) for i in range(9500)]
+        g = next((x for x in grid if f_ac(x) >= res(v_top)), None)
+        if g is None:
+            f_best = max(f_ac(x) for x in grid)
+            g = next(x for x in grid if f_ac(x) >= f_best * (1 - 0.002))
+        out.append(g)
     return out
 
 
@@ -251,11 +271,13 @@ def all_gears(P, curve):
     return field_ratios(P) + gears_48v(P, curve)
 
 
-def motor_torque_curve(P, boost_a=None):
-    """可変界磁の 0 段 (弱めない) で全開のときのモーター軸のトルク x チェーンの効率 [N*m] を、モーターの回転数 [rpm] ごとに。
-    鈴鹿シミュの drive() で、電池を acBatteryUsed だけ使った状態の電圧で計算する。
-    AC の power.lut はこの値 (駆動系の損失を引いたトルク。AC の駆動系には効率の項がない)。界磁を弱めるのは AC のギア
-    (field_ratios) で、power.lut の回転数は「0 段に直した回転数」になる"""
+TORQUE_GRID = list(range(0, 1600, 10)) + list(range(1600, 3000, 2)) + list(range(3000, RPM_MAX + 1, 50))
+
+
+def motor_torque_points(P, boost_a=None):
+    """全開のときのモーター軸のトルク x チェーンの効率 [N*m] を、モーターの回転数 [rpm] ごとに (TORQUE_GRID の点。減らす前)。
+    可変界磁は自動 (fieldGears = 0。回転数ごとにいちばん力の出る段)、fieldGears = 1 なら 0 段 (弱めない)。
+    鈴鹿シミュの drive() で、電池を acBatteryUsed だけ使った状態の電圧で計算する。boost_a は電池の電流の上限 (省略すると maxCurrentA)"""
     sp = dict(m.SIM_DEFAULTS)
     sp.update(sim_params(P))
     sp['freezeBatteryAt'] = P['acBatteryUsed']
@@ -272,8 +294,14 @@ def motor_torque_curve(P, boost_a=None):
         f = m.drive(1e9, v, 0.0, bat, sp, cap)['force']
         return f * rw / ratio
 
-    grid = list(range(0, 1600, 10)) + list(range(1600, 3000, 2)) + list(range(3000, RPM_MAX + 1, 50))
-    pts = [(float(r), torque(r)) for r in grid]
+    return [(float(r), torque(r)) for r in TORQUE_GRID]
+
+
+def motor_torque_curve(P, boost_a=None):
+    """power.lut: motor_torque_points を、直線でつないだときのずれが 0.004N*m 以下になるまで減らしたもの。
+    AC の power.lut はこの値 (駆動系の損失を引いたトルク。AC の駆動系には効率の項がない)。fieldGears = 1 なら
+    界磁を弱めるのは AC のギア (field_ratios) で、power.lut の回転数は「0 段に直した回転数」になる"""
+    pts = motor_torque_points(P, boost_a)
     # 0 になってから先は端の点だけ残す
     last_nonzero = max(i for i, (_, t) in enumerate(pts) if t > 1e-6)
     pts = pts[:last_nonzero + 2] + [pts[-1]]
@@ -377,10 +405,19 @@ def geometry(P):
 # ---------------------------------------------------------------------------
 #  ファイルごとの中身
 
+def nose_z(P, geo):
+    """車体の先端の前後の位置 (重心から前が +)。重心から前輪までは ホイールベース x (1 - CG_LOCATION)"""
+    return P['wheelbaseM'] * (1 - geo['cg_location']) + P['noseToFrontAxleM']
+
+
 def eye_z(P, geo):
-    """ドライバーの目の前後の位置 (重心から前が +)。重心から前輪までは ホイールベース x (1 - CG_LOCATION)"""
-    front_axle = P['wheelbaseM'] * (1 - geo['cg_location'])
-    return round(front_axle + P['noseToFrontAxleM'] - P['eyeFromNoseM'], 5)
+    """ドライバーの目の前後の位置 (重心から前が +)"""
+    return round(nose_z(P, geo) - P['eyeFromNoseM'], 5)
+
+
+def dash_cam_pos(P, geo):
+    """ダッシュボードのカメラ: 3D モデルのキャノピーの真ん中の後ろの端から 5cm 前、キャノピーの 6.5cm 下 (車の中から前が見える所)"""
+    return (0, round(MODEL_CANOPY_Y - 0.065 - geo['h_body'], 4), round(nose_z(P, geo) - MODEL_CANOPY_FROM_NOSE + 0.05, 4))
 
 
 def car_ini(P, car, geo, consumption):
@@ -406,7 +443,8 @@ def car_ini(P, car, geo, consumption):
             ('ONBOARD_EXPOSURE', '30'),
             ('OUTBOARD_EXPOSURE', '30'),
             ('ON_BOARD_PITCH_ANGLE', '-3'),
-            ('BUMPER_CAMERA_POS', vec(0, 0.10, 1.05)),
+            (';', 'Bumper camera 5 cm in front of the nose of the 3D model (the nose is noseToFrontAxleM ahead of the front axle).'),
+            ('BUMPER_CAMERA_POS', vec(0, round(MODEL_NOSE_TIP_Y - h, 3), round(nose_z(P, geo) + 0.05, 4))),
             ('BUMPER_CAMERA_PITCH', '0'),
             ('BONNET_CAMERA_POS', vec(0, 0.35, 0.40)),
             ('BONNET_CAMERA_PITCH', '-3'),
@@ -444,8 +482,9 @@ def car_ini(P, car, geo, consumption):
         ]),
         ('FUELTANK', [('POSITION', vec(0, -0.10, -0.30))]),
         ('RIDE', [
-            ('PICKUP_FRONT_HEIGHT', fmt(-(h - 0.05), 3)),
-            ('PICKUP_REAR_HEIGHT', fmt(-(h - 0.05), 3)),
+            (';', f'Ride height is measured at the bottom of the body: {fmt(P["groundClearanceM"] * 1000)} mm above the ground (team).'),
+            ('PICKUP_FRONT_HEIGHT', fmt(-(h - P['groundClearanceM']), 3)),
+            ('PICKUP_REAR_HEIGHT', fmt(-(h - P['groundClearanceM']), 3)),
         ]),
         ('PIT_STOP', [
             ('TYRE_CHANGE_TIME_SEC', '10'),
@@ -602,7 +641,9 @@ def suspension_section(P, geo, front):
         bump, reb, static = geo['damp_bump_r'], geo['damp_reb_r'], geo['static_r']
         steer_z = -STEER_ARM
         kp_top_z, kp_bot_z = 0.0, 0.0
-    inboard = 0.15
+    # x は車の内側が + (タイヤの中心から)。前は内側 (0.03 から 0.15)、後ろは外側 (0 から -0.12)
+    tyre_x = 0.03 if front else 0.0
+    inboard = tyre_x + SUSP_ARM_M if front else tyre_x - SUSP_ARM_M
     items = [
         ('TYPE', 'DWB'),
         (';', 'Wheel centre height relative to the CG, m.'),
@@ -612,14 +653,18 @@ def suspension_section(P, geo, front):
         ('HUB_MASS', fmt(hub, 3)),
         ('RIM_OFFSET', '0'),
         (';', 'Double wishbone points relative to the wheel centre (x inboard, y up, z forward), m.'),
+    ] + ([] if front else [
+        (';', 'The rear arms go outward (negative x): the two AC wheels are only 2 cm apart, so arms going inward'),
+        (';', 'would cross the centre line. Same length and shape as the front, mirrored.'),
+    ]) + [
         ('WBCAR_TOP_FRONT', vec(inboard, 0.08, 0.08)),
         ('WBCAR_TOP_REAR', vec(inboard, 0.08, -0.08)),
         ('WBCAR_BOTTOM_FRONT', vec(inboard, -0.08, 0.08)),
         ('WBCAR_BOTTOM_REAR', vec(inboard, -0.08, -0.08)),
-        ('WBTYRE_TOP', vec(0.03, 0.08, kp_top_z)),
-        ('WBTYRE_BOTTOM', vec(0.03, -0.08, kp_bot_z)),
+        ('WBTYRE_TOP', vec(tyre_x, 0.08, kp_top_z)),
+        ('WBTYRE_BOTTOM', vec(tyre_x, -0.08, kp_bot_z)),
         ('WBCAR_STEER', vec(inboard, 0.0, steer_z)),
-        ('WBTYRE_STEER', vec(0.03, 0.0, steer_z)),
+        ('WBTYRE_STEER', vec(tyre_x, 0.0, steer_z)),
         ('TOE_OUT', '0'),
         ('STATIC_CAMBER', '0'),
         (';', f'No suspension on the real car: very stiff wheel rate, N/m. Static compression {fmt(static * 1000, 2)} mm.'),
@@ -832,6 +877,12 @@ def setup_ini(P):
         return (sec, [('SHOW_CLICKS', '0'), ('TAB', 'TYRES'), ('NAME', name), ('MIN', fmt(p0 - 30)),
                       ('MAX', fmt(p0 + 30)), ('STEP', '1'), ('POS_X', x), ('POS_Y', y), ('HELP', f'HELP_{sec[-2:]}_PRESSURE')])
 
+    # 止まった状態から出せるタイヤの力 (モーター motorMaxA の 0 段のトルク x チェーンの効率)。ダンロップのいちばん急な所 (6.8%) で要る力と比べる
+    t0 = m.MOTOR.ke * m.field_list(sim_params(P))[0] * (P['motorMaxA'] - m.MOTOR.i_fric) * P['chainEff']
+    rw = P['tireDiameterM'] / 2
+    f_lo, f_hi = (t0 * n / P['driveTeeth'] / rw for n in (min(FINAL_TEETH), max(FINAL_TEETH)))
+    grade = 0.068
+    f_need = P['massKg'] * m.G * (grade / math.sqrt(1 + grade * grade) + P['crr'] / math.sqrt(1 + grade * grade))
     return ini_text([
         ('DISPLAY_METHOD', [('SHOW_CLICKS', '1')]),
         pressure('PRESSURE_LF', 'Pressure LF', '0', '2'),
@@ -839,9 +890,9 @@ def setup_ini(P):
         pressure('PRESSURE_LR', 'Pressure LR', '0', '4'),
         pressure('PRESSURE_RR', 'Pressure RR', '1', '4'),
         ('FINAL_GEAR_RATIO', [
-            (';', 'Driven sprocket (drive 20T). With 48 V in gear 2, 60T-64T give the best lap time;'),
-            (';', '64T and more can restart after a stop on the steepest part of the Dunlop climb'),
-            (';', '(61-69 N with a 30 A controller, 59 N needed).'),
+            (';', f'Driven sprocket (drive {P["driveTeeth"]}T). With 48 V in gear 2, 60T-64T give the best lap time.'),
+            (';', f'Force from a stop in gear 1: {f_lo:.0f}-{f_hi:.0f} N ({min(FINAL_TEETH)}T-{max(FINAL_TEETH)}T, motor '
+                  f'{fmt(P["motorMaxA"])} A); the steepest part of the Dunlop climb (6.8 %) needs {f_need:.0f} N.'),
             ('RATIOS', 'final.rto'), ('NAME', 'Final Gear Ratio'), ('POS_X', '0.5'), ('POS_Y', '0'),
             ('HELP', 'HELP_REAR_GEAR'),
         ]),
@@ -879,13 +930,14 @@ def camera(pos, forward):
             ('FOV', '60'), ('EXPOSURE', '30'), ('EXTERNAL_SOUND', '1')]
 
 
-def cameras_ini():
+def cameras_ini(P, geo):
+    # CAMERA_2 は先端の 5cm 前 (前は先端より後ろでカウルの中だった)。ほかは車体の外 (tools/check_car.py が 3D モデルと比べる)
     return ini_text([
         ('CAMERA_0', camera((0, 0.55, -1.40), (0, -0.15, 1))),
         ('CAMERA_1', camera((-0.36, 0.20, 0.75), (0.08, -0.02, -1))),
-        ('CAMERA_2', camera((0, 0.12, 1.05), (0, -0.02, 1))),
+        ('CAMERA_2', camera((0, 0.12, round(nose_z(P, geo) + 0.05, 4)), (0, -0.02, 1))),
         ('CAMERA_3', camera((0.30, 0.25, -1.10), (-0.20, -0.05, 1))),
-    ], comment='Onboard cameras (F6), positions relative to the CG.')
+    ], comment='Onboard cameras (F6), positions relative to the CG. CAMERA_2 is 5 cm in front of the nose of the 3D model.')
 
 
 def lods_ini(car):
@@ -902,7 +954,8 @@ def driver3d_ini(P):
     return ini_text([
         ('MODEL', [('NAME', 'driver'), ('POSITION', vec(0, 0, 0))]),
         ('STEER_ANIMATION', [
-            (';', 'Uses animations/steer.ksanim and driver_base_pos.knh of the borrowed 3D model.'),
+            (';', 'Uses animations/steer.ksanim and driver_base_pos.knh copied from another car by tools/install_car.py'),
+            (';', '(with the team 3D model the driver is moved under the ground; removing this file made AC crash).'),
             ('NAME', 'steer.ksanim'), ('LOCK', fmt(P['steerLockDeg'])),
         ]),
         ('SHIFT_ANIMATION', [
@@ -966,12 +1019,14 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
     p_max = max(r * t * 2 * math.pi / 60 for r, t in curve)
     hp = p_max / 745.7
     torque_curve, power_curve = [], []
-    for rpm in range(0, 2401, 100):
+    # トルクが 0 になる回転数まで (100rpm ごと。その先は 0 のまま)
+    rpm_end = next((r for r, t in curve if r > 0 and t <= 0), RPM_MAX)
+    for rpm in range(0, int(math.ceil(rpm_end / 100.0)) * 100 + 1, 100):
         t = m.interp(curve, rpm)
         torque_curve.append([str(rpm), f'{t:.2f}'])
         power_curve.append([str(rpm), f'{rpm * t * 2 * math.pi / 60 / 745.7:.3f}'])
     desc = (
-        f'2026 Ene-1 SUZUKA Challenge KV-40 の車 (物理データだけ)。{car["note"]}。<br>'
+        f'2026 Ene-1 SUZUKA Challenge KV-40 の車。{car["note"]}。<br>'
         f'モーター ミツバ M1048 (24V、自動進角・可変界磁)。'
         + (f'1 速 = 電池 24V、2 速 = 48V (可変界磁は自動。48V の 2 速は 20km/h より遅いと本物より力が小さい)。'
            if not int(P['fieldGears']) else
@@ -979,14 +1034,16 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s):
         + f'スプロケット {P["driveTeeth"]}T→{P["drivenTeeth"]}T、'
         f'IRC EC-R 14 インチ、総重量 {fmt(P["massKg"])}kg (ドライバー込み)、CdA {fmt(P["cdA"])}、Crr {fmt(P["crr"])}。'
         f'ホイールベース {fmt(P["wheelbaseM"])}m、トレッド {fmt(P["frontTrackM"])}m、重心の高さ {fmt(P["cgHeightM"])}m、'
-        f'前後の重さ {fmt(P["frontWeight"] * 10)}:{fmt((1 - P["frontWeight"]) * 10)}、最小回転半径 {fmt(P["minTurnRadiusM"])}m、'
+        f'前後の重さ {P["frontWeight"] * 10:.2f}:{(1 - P["frontWeight"]) * 10:.2f}、最小回転半径 {fmt(P["minTurnRadiusM"])}m、'
         f'サスペンションなし、ブレーキは前 2 輪がディスク・後輪がワイヤー (自転車のもの)。'
         + (f'電池は単3 40 本 (24V: {int(P["series"])}直列×{int(P["parallel"])}並列、48V: 40直列を走りながら切り替える)、'
            f'ブレーカーは 12V のモジュールごとに {fmt(P["maxCurrentA"] / P["parallel"])}A。<br>' if P['gears48Steps'] else
            f'電池は単3 {int(P["series"])}直列×{int(P["parallel"])}並列、ブレーカー {fmt(P["maxCurrentA"])}A。<br>')
         + f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
         f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
-        '3D モデルはほかの車から借りる (tools/install_car.py)。'
+        f'KERS のボタン = ERS (上りで電池の電流の上限を {fmt(P["ersBoostA"])}A に上げるつもり。1 周 {ers_kj_per_lap(P):.3f}kJ まで)。<br>'
+        '3D モデル (カウル・キャノピー・タイヤ) はチームのカウルから作ったもの (model/ene1_kv40.kn5)。'
+        'ドライバー・音・当たり判定はほかの車から借りる (tools/install_car.py)。'
     )
     return json.dumps({
         'name': car['screen'],
@@ -1026,11 +1083,17 @@ def write(path, text):
         f.write(text)
 
 
-def field_table(P, curve, gears):
-    """AC のアプリ (apps/python/ene1_kv40) が読む表: ギア (24V / 48V)・速さ・アクセルごとの、可変界磁の段と電流。
-    AC が出しているタイヤの力 (power.lut x ギア比 x アクセル) を、鈴鹿シミュのモーターのモデル (drive()) で出すとき、
-    どの段を使うか (欲しい力が出るいちばん強い界磁。出なければいちばん力の出る段)。電池の電流は、その組み方
-    (24V は 20 直列 x 2 並列、48V は 40 直列) で電池から流れる電流。電池の状態は acBatteryUsed に固定"""
+FIELD_TABLE_RPM_STEP = 20
+
+
+def field_table(P, curve, gears, coast):
+    """AC のアプリ (apps/python/ene1_kv40) が読む表: ギア (24V / 48V)・AC の回転数・アクセルごとの、可変界磁の段と電流。
+    AC が出しているトルク (power.lut とアクセルと惰性の引きずり。AC と同じ式) を、鈴鹿シミュのモーターのモデル (drive()) で
+    出すとき、どの段を使うか (欲しい力が出るいちばん強い界磁。出なければいちばん力の出る段)。電池の電流は、その組み方
+    (24V は 20 直列 x 2 並列、48V は 40 直列) で電池から流れる電流。電池の状態は acBatteryUsed に固定。
+    AC の回転数 (24V に直した回転数) で引くので、セットアップでスプロケットを変えても同じ表が使える
+    (本物のモーターの回転数 = AC の回転数 / ギア比、トルク = AC のトルク x ギア比 / チェーンの効率 で、歯数は消える)。
+    boost は ERS (KERS のボタン) を押しているときの表 (電池の電流の上限 ersBoostA、ers_12a.lut のトルクを足す)"""
     sp = dict(m.SIM_DEFAULTS)
     sp.update(sim_params(P))
     sp['freezeBatteryAt'] = P['acBatteryUsed']
@@ -1038,26 +1101,32 @@ def field_table(P, curve, gears):
         return None                  # 可変界磁をギアにしているときは、ギアがそのまま段
     rw = sp['tireDiameterM'] / 2
     final = sp['gearRatio']
-    packs = [('24V', sp, m.Battery(sp), sp['maxCurrentA'])]
-    if P['gears48Steps']:
-        p48 = m.params_48v(sp)
-        packs.append(('48V', p48, m.Battery(p48), sp['maxCurrentA'] * p48['parallel'] / sp['parallel']))
-    speeds = list(range(0, 131))
+    p48 = m.params_48v(sp) if P['gears48Steps'] else None
+    packs = [('24V', sp, sp['maxCurrentA'])]
+    if p48:
+        packs.append(('48V', p48, sp['maxCurrentA'] * p48['parallel'] / sp['parallel']))
+    ers = ers_torque_points(P)
+    rpms = list(range(0, RPM_MAX + 1, FIELD_TABLE_RPM_STEP))
     gas = [round(0.1 * i, 1) for i in range(11)]
-    out = {'note': 'generated by tools/build_car.py: field step / battery A / motor A at each speed (km/h) and gas',
-           'speedsKmh': speeds, 'gas': gas, 'gears': []}
-    for gi, (name, ps, bat, cap) in enumerate(packs):
-        g = gears[gi]
+
+    def coast_t(rpm):
+        # AC の惰性の引きずり (COAST_REF。MINIMUM = 20rpm より下は 0)
+        return 0.0 if rpm <= 20 else -coast * (rpm - 20) / (1780 - 20)
+
+    def table(ps, cap, g, boost):
+        bat = m.Battery(ps)
         n = len(m.field_list(ps))
         steps, ib, im = [], [], []
-        for kmh in speeds:
-            v = max(kmh, 0.5) / 3.6
-            rpm = v / rw * final * g * 60 / (2 * math.pi)
-            f_full = m.interp(curve, rpm) * g * final / rw
+        for rpm in rpms:
+            v = max(rpm, 1.0) * 2 * math.pi / 60 / (g * final) * rw
+            c = coast_t(rpm)
             rs, rb, rm = [], [], []
             for a in gas:
-                f = f_full * a
-                if f <= 1e-6:
+                t_ac = (m.interp(curve, rpm) - c) * a + c
+                if boost:
+                    t_ac += m.interp(ers, rpm) * a
+                f = t_ac * g * final / rw
+                if a <= 0 or f <= 1e-6:
                     rs.append(-1)
                     rb.append(0.0)
                     rm.append(0.0)
@@ -1069,19 +1138,51 @@ def field_table(P, curve, gears):
             steps.append(rs)
             ib.append(rb)
             im.append(rm)
-        out['gears'].append({'gear': gi + 1, 'pack': name, 'series': int(ps['series']), 'parallel': int(ps['parallel']),
-                             'steps': steps, 'batteryA': ib, 'motorA': im})
+        return {'steps': steps, 'batteryA': ib, 'motorA': im}
+
+    out = {'note': 'generated by tools/build_car.py: field step / battery A / motor A at each AC rpm (24 V basis) and gas',
+           'version': 2, 'rpms': rpms, 'gas': gas,
+           'ersTorque': [round(m.interp(ers, r), 4) for r in rpms], 'ersKjPerLap': round(ers_kj_per_lap(P), 3),
+           'gears': []}
+    for gi, (name, ps, cap) in enumerate(packs):
+        g = gears[gi]
+        boost_cap = cap * P['ersBoostA'] / P['maxCurrentA']
+        row = {'gear': gi + 1, 'pack': name, 'ratio': g, 'series': int(ps['series']), 'parallel': int(ps['parallel'])}
+        row.update(table(ps, cap, g, False))
+        row['boost'] = table(ps, boost_cap, g, True)
+        out['gears'].append(row)
     return out
 
 
-def ers_files(P, curve):
+def ers_kj_per_lap(P):
+    """ERS で 1 周に足せる仕事 [kJ]。ersKjPerLap があればそれ、なければ鈴鹿シミュの「上りだけ 12A」から計算する"""
+    if P.get('ersKjPerLap') is not None:
+        return float(P['ersKjPerLap'])
+    sp = dict(sim_params(P), freezeBatteryAt=P['acBatteryUsed'], attacks=1, boostA=P['ersBoostA'])
+    return m.simulate(sp)['attacks'][0]['boostKJ']
+
+
+def ers_torque_points(P):
+    """ERS で足すトルク [N*m] (モーターの回転数ごと): 電池の電流の上限を ersBoostA にしたときと maxCurrentA のときの、
+    減らす前の点どうしの差 (先に減らすと、2 つの折れ線のずれで差が波打つ)。0 より小さい所 (電圧の壁) は 0"""
+    hi = motor_torque_points(P, boost_a=P['ersBoostA'])
+    lo = motor_torque_points(P)
+    pts = [(r, max(0.0, a - b)) for (r, a), (_r, b) in zip(hi, lo)]
+    # 0 になってから先は端の点だけ残す (RPM_MAX まで 0 を書く: AC の lut は表の外で端の値になるので)
+    last = max((i for i, (_r, t) in enumerate(pts) if t > 1e-6), default=0)
+    pts = pts[:last + 2] + [pts[-1]]
+    # 界磁の段が切り替わる所で、12A と 10A の曲線は少しずれた回転数で折れる (差に 0.003N*m ほどの段差が出る)。
+    # 0.003N*m のずれまで許して減らすと、120rpm から先は回転数とともに下がっていくだけの形になる
+    return simplify(pts, 0.003)
+
+
+def ers_files(P):
     """ERS (KERS のボタン) で、電池の電流の上限を ersBoostA に上げたのと同じ力を足す。
     回生はない (チーム) ので、ためる力・減速の力は 0。1 周に使える量 (ersKjPerLap) でブレーカーの熱の代わりにする。
-    2026-11-30 の試作 (ene1_ers_trial.zip。チームが AC で使っていた) と同じ書き方"""
-    boost = motor_torque_curve(P, boost_a=P['ersBoostA'])
-    rpms = sorted(set([r for r, _ in curve] + [r for r, _ in boost]))
-    pts = [(r, max(0.0, m.interp(boost, r) - m.interp(curve, r))) for r in rpms]
-    pts = simplify(pts, 0.002)
+    2026-11-30 の試作 (ene1_ers_trial.zip。チームが AC で使っていた) と同じ書き方。
+    コントローラーは ctrl_ers_0.ini (Kunos の車と同じ名前。試作には ctrl_ers0.ini もあったがやめた。AC の中で確かめる)"""
+    pts = ers_torque_points(P)
+    kj = ers_kj_per_lap(P)
     head = ('Ene-1 KV-40: ERS = the KERS button raises the battery current limit from '
             f'{fmt(P["maxCurrentA"])} A to {fmt(P["ersBoostA"])} A (team: "12 A on climbs").\n'
             'No regenerative braking on the real car (team): no recovery torque and no charging.\n'
@@ -1101,8 +1202,9 @@ def ers_files(P, curve):
                 ('NEGATIVE_INPUT_CHARGE_K', '0'),
                 (';', 'Time in ms to empty a full battery: 24 h, so the limit is the energy per lap below.'),
                 ('DISCHARGE_TIME', '86400000'),
-                (';', 'Energy per lap, kJ (in place of the breaker heat). Suzuka sim, 12 A on climbs.'),
-                ('MAX_KJ_PER_LAP', fmt(P['ersKjPerLap'], 3)),
+                (';', 'Energy per lap, kJ (in place of the breaker heat): the extra work of the Suzuka sim with'),
+                (';', f'{fmt(P["ersBoostA"])} A on climbs until the breaker gets hot (first attack, battery at the AC state).'),
+                ('MAX_KJ_PER_LAP', fmt(kj, 3)),
                 ('HAS_BUTTON_OVERRIDE', '1'),
                 ('DEFAULT_CONTROLLER', '0'),
                 ('BRAKE_REAR_CORRECTION', '0'),
@@ -1110,11 +1212,9 @@ def ers_files(P, curve):
             ('HEAT', [(';', 'No MGU-H.'), ('CHARGE_K', '0')]),
         ], comment=head),
         'ers_12a.lut': lut_text(pts),
-        'ers_coast.lut': lut_text([(0, 0), (3000, 0)], nd=1),
+        'ers_coast.lut': lut_text([(0, 0), (RPM_MAX, 0)], nd=1),
         'ers_ctrl_off.lut': lut_text([(0, 0), (1, 0)], nd=1),
-        # AC がどちらの名前で読むか分からないので、両方置く (試作と同じ)
         'ctrl_ers_0.ini': ctrl,
-        'ctrl_ers0.ini': ctrl,
     }
 
 
@@ -1149,10 +1249,15 @@ def build_car(P, car, out_root, consumption=None):
         'brakes.ini': brakes_ini(P),
         'electronics.ini': electronics_ini(),
         'setup.ini': setup_ini(P),
-        'cameras.ini': cameras_ini(),
-        'dash_cam.ini': simple_ini([('DASH_CAM', [('POS', vec(0, 0.25, 0.20)), ('EXP', '30')])]),
+        'cameras.ini': cameras_ini(P, geo),
+        'dash_cam.ini': simple_ini([('DASH_CAM', [
+            (';', 'Under the canopy of the 3D model, 5 cm in front of its rear edge (relative to the CG, m).'),
+            ('POS', vec(*dash_cam_pos(P, geo))), ('EXP', '30')])]),
         'escmode.ini': simple_ini([('SETTINGS', [('POSITION', vec(0, 1.0, 2.5)), ('FOV', '45')])]),
-        'ambient_shadows.ini': simple_ini([('SETTINGS', [('WIDTH', '0.7'), ('LENGTH', '2')])]),
+        'ambient_shadows.ini': simple_ini([('SETTINGS', [
+            (';', f'Half width and half length of the shadow under the car, m: the body ({fmt(P["bodyWidthM"])} x '
+                  f'{fmt(P["bodyLengthM"])} m) + 5 cm.'),
+            ('WIDTH', fmt(round(P['bodyWidthM'] / 2 + 0.05, 3))), ('LENGTH', fmt(round(P['bodyLengthM'] / 2 + 0.05, 3)))])]),
         'lods.ini': lods_ini(car),
         'driver3d.ini': driver3d_ini(P),
         'colliders.ini': colliders_ini(P, geo),
@@ -1163,7 +1268,7 @@ def build_car(P, car, out_root, consumption=None):
         'mirrors.ini': '',
         'digital_instruments.ini': '',
     }
-    files.update(ers_files(P, curve))
+    files.update(ers_files(P))
     if consumption is None:
         consumption = 0.01
         calibrate = True
@@ -1183,6 +1288,10 @@ def build_car(P, car, out_root, consumption=None):
         consumption = target_mah / P['batteryGaugeMahPerL'] / (lap['rpmGas'] / 1000)
         return build_car(P, car, out_root, consumption)
 
+    # 前に作っていて、いまは作らないファイル (例: ctrl_ers0.ini) を消す (data は全部このスクリプトが作る)
+    for fn in os.listdir(data):
+        if fn not in files and fn != 'fuel_cons.ini':
+            os.remove(os.path.join(data, fn))
     top_flat = m.ac_top_speed_flat(acc, temp_c=AC_TEMP_C)
     fuel_per_lap = lap['fuelL']
     write(os.path.join(data, 'fuel_cons.ini'), simple_ini([
@@ -1191,9 +1300,12 @@ def build_car(P, car, out_root, consumption=None):
     ]))
     write(os.path.join(car_dir, 'ui', 'ui_car.json'), ui_car_json(P, car, curve, top_flat, lap['lapS']))
     write(os.path.join(car_dir, 'skins', car['skin'], 'ui_skin.json'), ui_skin_json(car))
-    table = field_table(P, curve, k)
+    table = field_table(P, curve, k, coast)
+    table_path = os.path.join(car_dir, 'ui', 'ene1_field_table.json')
     if table:
-        write(os.path.join(car_dir, 'ui', 'ene1_field_table.json'), json.dumps(table, separators=(',', ':')) + '\n')
+        write(table_path, json.dumps(table, separators=(',', ':')) + '\n')
+    elif os.path.exists(table_path):
+        os.remove(table_path)        # fieldGears = 1 (ギアがそのまま段) では表を使わないので、前に作ったものを消す
     return {'id': car['id'], 'consumption': consumption, 'lapS': lap['lapS'], 'topFlat': top_flat,
             'fuelPerLap': fuel_per_lap, 'geo': geo}
 
@@ -1208,6 +1320,9 @@ def parse_set(items):
             raise SystemExit(f'知らない名前です: {k} (python3 tools/build_car.py --list で一覧)')
         if isinstance(P[k], list):
             P[k] = [float(x) for x in json.loads(v)]
+        elif P[k] is None or v.lower() == 'none':
+            # 省略 (None) のときは計算する値 (ersKjPerLap)。None に戻すときは --set 名前=None
+            P[k] = None if v.lower() == 'none' else float(v)
         else:
             P[k] = type(P[k])(float(v)) if isinstance(P[k], (int, float)) else v
     return P
@@ -1226,7 +1341,14 @@ def main():
         print('| 名前 | 値 | 単位 | 出どころ | 説明 |')
         print('|---|---|---|---|---|')
         for k, _v, unit, src, desc in PARAM_TABLE:
-            val = P[k] if isinstance(P[k], str) else ' / '.join(fmt(x, 4) for x in P[k]) if isinstance(P[k], list) else fmt(P[k])
+            if P[k] is None:
+                val = '(計算する)'
+            elif isinstance(P[k], str):
+                val = P[k]
+            elif isinstance(P[k], list):
+                val = ' / '.join(fmt(x, 4) for x in P[k])
+            else:
+                val = fmt(P[k])
             print(f'| `{k}` | {val} | {unit} | {src} | {desc} |')
         return 0
 

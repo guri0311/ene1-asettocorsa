@@ -4,7 +4,7 @@ Claude Code・Antigravity など、どのエージェントもまずこれと [R
 
 ## このリポジトリ
 
-Ene-1 KV-40 の車を Assetto Corsa（AC）で走らせる car mod（物理データだけ）。車とレースの値は [guri0311/ene1](https://github.com/guri0311/ene1) の鈴鹿シミュ（`tools/suzuka_sim/suzuka-sim.js`）が元で、向こうの `docs/HANDOVER.md` に前提と出どころがある。
+Ene-1 KV-40 の車を Assetto Corsa（AC）で走らせる car mod（物理データと、チームのカウルから作った 3D モデル。音・当たり判定・ドライバーはほかの車から借りる）。車とレースの値は [guri0311/ene1](https://github.com/guri0311/ene1) の鈴鹿シミュ（`tools/suzuka_sim/suzuka-sim.js`）が元で、向こうの `docs/HANDOVER.md` に前提と出どころがある。
 
 ## ユーザー（チーム）とのやりとり
 
@@ -20,7 +20,7 @@ Ene-1 KV-40 の車を Assetto Corsa（AC）で走らせる car mod（物理デ�
 - 書き出す ini は ASCII だけ、`KEY=VALUE`（空白なし）、コメントは行の頭の `;`。値の後ろにコメントを書かない、行に `[` を書かない（AC の読み取りでおかしくなる）
 - AC に入れるスクリプトは 2 つある: `tools/install_car.py`（Python 版）と `tools/install_car.ps1`（PowerShell 版。Windows で Python なしで動かす。`install_windows.bat` から呼ぶ）。片方を変えたらもう片方も同じ動きにする。`tools/test_install.py` が両方を同じ確認で確かめる（`--installer powershell` / `--installer pwsh`）
 - `install_car.ps1` は UTF-8（BOM 付き）で保存し、Windows PowerShell 5.1 で動く書き方にする（三項演算子・`??`・`&&` を使わない、`Join-Path` は 2 つずつ）。書き出すファイルは BOM なし。`install_windows.bat` は ASCII だけ（cmd が日本語を読み違えるので）
-- 変えたら `python3 tools/build_car.py --check`、`python3 tools/check_car.py`、`python3 tools/test_install.py` を回す。テストを飛ばしたり消したりして通さない。CI は Ubuntu と Windows の両方で回る
+- 変えたら `python3 tools/build_car.py --check`、`python3 tools/check_car.py`、`python3 tools/test_install.py` を回す（アプリを変えたら `python3 tools/test_app.py`・`python3 tools/test_lua_app.py` も）。テストを飛ばしたり消したりして通さない。CI は Ubuntu と Windows の両方で回る
 - 結果（1 周のタイムなど）が変わったら、README の表も直す
 
 ## リポジトリに入れてはいけないもの

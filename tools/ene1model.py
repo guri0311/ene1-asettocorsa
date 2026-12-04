@@ -322,6 +322,8 @@ def simulate(params=None):
         stuck = 0.0
         t0 = t
         q0 = used_ah
+        boost_s = 0.0
+        boost_j = 0.0
         while d < LAP_M:
             grade = grade_at(d)
             f_grav = p['massKg'] * G * grade
@@ -372,16 +374,26 @@ def simulate(params=None):
                 elif f_want > 0:
                     cands = [0, 1]
             use = cands[0]
-            if f_want > 0:
+
+            def pick(cap):
                 best = None
                 for mi in cands:
                     _name, pm, bm = modes[mi]
-                    r = drive(f_want, v, used_ah * pm['parallel'] / p0, bm, pm, cap_a * pm['parallel'] / p0)
+                    r = drive(f_want, v, used_ah * pm['parallel'] / p0, bm, pm, cap * pm['parallel'] / p0)
                     if best is None or r['force'] > best[0]['force'] + 1e-6:
                         best = (r, mi)
                     if r['force'] >= f_want - 1e-6:
                         break
-                dr, use = best
+                return best
+
+            if f_want > 0:
+                dr, use = pick(cap_a)
+                if boosting and cap_a > p['maxCurrentA']:
+                    # ここで足したもの (結果は変えない): 12A に上げたことで増えた力 x 速さ を積算する。
+                    # AC の ERS (KERS のボタン) で 1 周に足せる量 (MAX_KJ_PER_LAP) を決めるのに使う
+                    base = pick(p['maxCurrentA'])[0]
+                    boost_s += dt
+                    boost_j += max(0.0, min(dr['force'], f_want) - min(base['force'], f_want)) * v * dt
             else:
                 dr = {'force': 0.0, 'ib': 0.0, 'vb': 0.0, 'im': 0.0, 'k': 1.0}
             if use != mode:
@@ -412,7 +424,8 @@ def simulate(params=None):
             if stuck > 20:
                 dnf = {'attack': a + 1, 'd': d}
                 break
-        attacks.append({'attack': a + 1, 'finished': not dnf, 'lapS': t - t0, 'mAh': (used_ah - q0) * 1000})
+        attacks.append({'attack': a + 1, 'finished': not dnf, 'lapS': t - t0, 'mAh': (used_ah - q0) * 1000,
+                        'boostS': boost_s, 'boostKJ': boost_j / 1000})
         if dnf:
             break
         # ゴール後: ブレーキで止まって待つ
@@ -624,12 +637,16 @@ class ACCar:
 
 
 def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_decel=2.5, chicane_kmh=40.0,
-                accel=1.0, dt=0.01, coast_below_grade=None, current_model=None, record=False, max_gear=None):
+                accel=1.0, dt=0.01, coast_below_grade=None, current_model=None, record=False, max_gear=None,
+                ers=None):
     """作った AC のデータを、鈴鹿シミュと同じ運転 (全開、ブレーキは最後のシケインだけ) で走らせる。
     cruise_kmh より速くならないようにアクセルを戻す (鈴鹿シミュの「平らな所で保つ速さ」と同じ考え方)。
     current_model に鈴鹿シミュの値 (dict) を渡すと、AC が出した力をモーターのモデルで出すのに要る
     電池の電流も積算する (燃料計の目安がどれだけずれるかを見るため)。
-    戻り値: 周ごとのタイム・燃料 (L)・電池の積算 (mAh)、最高速など"""
+    ers に {'lut': ers の TORQUE_CURVE の表, 'kj': MAX_KJ_PER_LAP, 'grade': 勾配} を渡すと、その勾配より急な上りで
+    KERS のボタンを押し (アクセルを踏んでいる間)、ERS のトルクを足す。足した仕事 (トルク x モーターの角速度) が 1 周で
+    kj に届いたら止める (AC の中の ERS の動きは確かめていないので、見積もり)。
+    戻り値: 周ごとのタイム・燃料 (L)・電池の積算 (mAh)・ERS の時間と仕事、最高速など"""
     rho = 1.2922 - 0.0041 * temp_c
     ratio = acc.ratio(final)
     rr = acc.tyre_r['radius']
@@ -653,6 +670,8 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
         fuel = 0.0
         rpm_gas = 0.0
         mah = 0.0
+        ers_s = 0.0
+        ers_j = 0.0
         trace = []
         while d < LAP_M:
             grade = grade_at(d)
@@ -689,6 +708,12 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
             if coast_below_grade is not None and grade < coast_below_grade:
                 gas = 0.0
             t_eng, gas_used = acc.engine_torque(rpm, gas, rho)
+            if ers is not None and gas_used > 0 and grade > ers['grade'] and ers_j < ers['kj'] * 1000:
+                t_ers = interp(ers['lut'], rpm) * gas_used
+                if t_ers > 0:
+                    t_eng += t_ers
+                    ers_s += dt
+                    ers_j += t_ers * rpm * 2 * math.pi / 60 * dt
             f_drive = t_eng * ratio / rr
             if gas == 1.0 and v < target - 0.05:
                 # 鈴鹿シミュの運転と同じく、目標の速さまでの加速は accel [m/s^2] まで
@@ -707,7 +732,8 @@ def ac_simulate(acc, temp_c=20.0, cruise_kmh=120.0, final=None, laps=1, brake_de
             top = max(top, v * 3.6)
             if record:
                 trace.append((d, v))
-        results.append({'lapS': t, 'fuelL': fuel, 'rpmGas': rpm_gas, 'mAh': mah, 'trace': trace})
+        results.append({'lapS': t, 'fuelL': fuel, 'rpmGas': rpm_gas, 'mAh': mah, 'trace': trace,
+                        'ersS': ers_s, 'ersKJ': ers_j / 1000})
         t_all += t
     return {'laps': results, 'topKmh': top, 'rho': rho, 'totalS': t_all, 'ratio': acc.ratio(final)}
 

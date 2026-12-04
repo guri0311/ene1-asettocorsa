@@ -155,10 +155,13 @@ def main():
         code, out = run(ac, '--donor', 'modcar', '--donor-model')
         check(code == 0, '借り直す (MOD の車から、ドライバーなし)')
         check(open(os.path.join(d, f'{cid}.kn5')).read() == 'mod modcar_main.kn5', '3D モデルが入れ替わる')
-        check(not os.path.exists(os.path.join(d, 'driver_base_pos.knh'))
-              and not os.path.exists(os.path.join(d, 'animations'))
-              and not os.path.exists(os.path.join(d, 'body_shadow.png')), '前に借りたファイルが残らない')
-        check(not os.path.exists(os.path.join(d, 'data', 'driver3d.ini')), 'ドライバーがない車から借りると driver3d.ini を消す')
+        check(not os.path.exists(os.path.join(d, 'body_shadow.png'))
+              and not os.path.exists(os.path.join(d, 'texture')), '前に借りたファイルが残らない')
+        got = open(os.path.join(d, 'driver_base_pos.knh'), 'rb').read() if os.path.exists(os.path.join(d, 'driver_base_pos.knh')) else b''
+        check(os.path.exists(os.path.join(d, 'data', 'driver3d.ini'))
+              and got == knh.replace(struct.pack('<f', 0.25), struct.pack('<f', 0.25 - 3.0), 1)
+              and os.path.exists(os.path.join(d, 'animations', 'steer.ksanim')) and 'abarth500' in out,
+              'ドライバーがない車から借りると、abarth500 のドライバーを借りて沈める (driver3d.ini を消すと AC が落ちるので)')
         guids = open(os.path.join(d, 'sfx', 'GUIDs.txt')).read()
         check(f'event:/cars/{cid}/engine_ext' in guids and 'bank:/common' in guids, 'MOD の車の GUIDs.txt から')
         check(os.path.exists(os.path.join(d, 'skins', 'mine', 'ui_skin.json')), '自分で足したスキンは残す')
@@ -180,50 +183,77 @@ def main():
         check(os.path.exists(d), 'ほかの人の同じ名前の車は消さない')
 
         shutil.rmtree(d)                # ほかの人の同じ名前の車 (上の確認で置いたもの) を片づける
-        # スタートをゴールラインの上からにするコースのスクリプト (鈴鹿のコース MOD の作りもの。CRLF の surfaces.ini)
+        # 前のバージョンが鈴鹿のコース MOD に入れたもの (コースのスクリプト・surfaces.ini と ext_config.ini に足した行) を、
+        # 入れ直すか --remove で戻す。いまのバージョンはコースを変えない (CRLF のファイルも、もとのバイトのまま戻す)
         trk = os.path.join(ac, 'content', 'tracks', 'rt_suzuka')
         surf = os.path.join(trk, 'data', 'surfaces.ini')
-        surf_orig = (b'[SURFACE_0]\r\nKEY=ROAD\r\nWAV=\r\nWAV_PITCH=0\r\n\r\n'
-                     b'[SURFACE_1]\r\nKEY=GRASS\r\nWAV_PITCH=0\r\n; \xe9\x88\xb4\xe9\xb9\xbf \x93\xfa')
-        os.makedirs(os.path.dirname(surf), exist_ok=True)
-        with open(surf, 'wb') as f:
-            f.write(surf_orig)
         cfg = os.path.join(trk, 'extension', 'ext_config.ini')
-        touch(cfg, '[LIGHTING]\nLIT_MULT=1\n')
-        for _ in range(2):              # 2 回入れても 1 つだけ
-            code, out = run(ac, '--donor', 'abarth500')
-        s_new = open(surf, 'rb').read()
-        check(code == 0 and s_new.count(b'[_SCRIPTING_PHYSICS]') == 1 and b'ALLOW_TRACK_SCRIPTS=1' in s_new,
-              'コースの surfaces.ini でスクリプトを許す (2 回入れても 1 つ)')
-        check(s_new.startswith(surf_orig) and b'extended' not in s_new,
-              'もとの行と文字はそのまま (WAV_PITCH は変えない。extended-0 にすると AC が落ちる)')
-        check(open(surf + '.ene1_backup', 'rb').read() == surf_orig, 'もとの surfaces.ini を残す')
-        c = open(cfg).read()
-        check(c.startswith('[LIGHTING]\nLIT_MULT=1\n') and c.count('[SCRIPT_901]') == 1
-              and 'SCRIPT = ene1_start_on_line.lua' in c, 'ext_config.ini にスクリプトを足す (もとの中身は残す)')
-        check(os.path.exists(os.path.join(trk, 'extension', 'ene1_start_on_line.lua')), 'コースにスクリプトを入れる')
-        # 前のバージョン (WAV_PITCH=extended-0 にしていた) で入れたものを、入れ直すと直す
-        with open(surf, 'wb') as f:
-            f.write(s_new.replace(b'WAV_PITCH=0', b'WAV_PITCH=extended-0', 1))
+        old_lua = os.path.join(trk, 'extension', 'ene1_start_on_line.lua')
+        surf_orig = (b'[SURFACE_0]\r\nKEY=ROAD\r\nWAV=\r\nWAV_PITCH=0\r\n\r\n'
+                     b'[SURFACE_1]\r\nKEY=GRASS\r\nWAV_PITCH=0\r\n; \xe9\x88\xb4\xe9\xb9\xbf \x93\xfa\r\n')
+        cfg_orig = b'[LIGHTING]\r\nLIT_MULT=1\r\n'
+        block = (b'\n; BEGIN ene1_kv40 start on line (tools/install_car.py)\n[SCRIPT_901]\nSCRIPT = ene1_start_on_line.lua\n'
+                 b'lineProgress = 0.00065\n; END ene1_kv40 start on line\n')
+        surf_block = (b'\r\n; BEGIN ene1_kv40 start on line (tools/install_car.py)\r\n[_SCRIPTING_PHYSICS]\r\n'
+                      b'ALLOW_TRACK_SCRIPTS=1\r\n; END ene1_kv40 start on line\r\n')
+
+        def old_version_track(with_backup=True):
+            for path, data in ((surf, surf_orig + surf_block), (cfg, cfg_orig + block), (old_lua, b'-- old')):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, 'wb') as f:
+                    f.write(data)
+            if with_backup:
+                with open(surf + '.ene1_backup', 'wb') as f:
+                    f.write(surf_orig)
+
+        def track_restored():
+            return (open(surf, 'rb').read() == surf_orig and not os.path.exists(surf + '.ene1_backup')
+                    and open(cfg, 'rb').read() == cfg_orig and not os.path.exists(old_lua))
+
+        old_version_track()
         code, out = run(ac, '--donor', 'abarth500')
-        check(code == 0 and open(surf, 'rb').read() == s_new, '前のバージョンの extended-0 を入れ直しで直す')
+        check(code == 0 and track_restored(), '入れ直すと、前のバージョンがコースに入れたものをもとに戻す (改行も文字もそのまま)')
+        code, out = run(ac, '--donor', 'abarth500')
+        check(code == 0 and track_restored(), 'いまのバージョンはコース (surfaces.ini・ext_config.ini) を変えない')
+        old_version_track(with_backup=False)
         code, out = run(ac, '--remove')
-        check(open(surf, 'rb').read() == surf_orig and not os.path.exists(surf + '.ene1_backup')
-              and open(cfg).read() == '[LIGHTING]\nLIT_MULT=1\n'
-              and not os.path.exists(os.path.join(trk, 'extension', 'ene1_start_on_line.lua')),
-              '消すとコースをもとに戻す')
-        os.remove(cfg)
+        check(code == 0 and open(surf, 'rb').read() == surf_orig and open(cfg, 'rb').read() == cfg_orig
+              and not os.path.exists(old_lua), '--remove でも戻す (surfaces.ini のもとがなければ、足した行だけ除く)')
+        old_version_track()
         code, out = run(ac, '--donor', 'abarth500', '--no-track')
-        check(code == 0 and open(surf, 'rb').read() == surf_orig, '--no-track ならコースは変えない')
-        code, out = run(ac, '--donor', 'abarth500')
-        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.98765')
-        check(code == 0 and 'lineProgress = 0.98765' in open(os.path.join(trk, 'extension', 'ext_config.ini')).read(),
-              'ゴールラインの位置を ext_config.ini に書く')
+        check(code == 0 and open(surf, 'rb').read() == surf_orig + surf_block, '--no-track ならコースは変えない (戻しもしない)')
+        code, out = run(ac, '--remove', '--no-track')
+        check(code == 0 and open(surf, 'rb').read() == surf_orig + surf_block and os.path.exists(old_lua),
+              '--remove --no-track でもコースは変えない')
         code, out = run(ac, '--remove')
-        check(not os.path.exists(os.path.join(trk, 'extension')), '入れたときに作ったフォルダは消す')
-        code, out = run(ac, '--donor', 'abarth500', '--track', 'no_such_track')
-        check(code == 0 and 'no_such_track' in out, 'コースがなければ知らせて、車は入れる')
-        run(ac, '--remove')
+        check(code == 0 and track_restored(), '--remove (--no-track なし) で戻す')
+        os.remove(cfg)
+        old_version_track()
+        os.remove(cfg)
+        code, out = run(ac, '--remove')
+        check(code == 0 and not os.path.exists(os.path.join(trk, 'extension')),
+              '前のバージョンが作ったフォルダ (extension) は、空になったら消す')
+
+        # ゴールラインの位置は、車を移す Lua アプリのフォルダの goal_line.ini で渡す
+        gl = os.path.join(ac, 'apps', 'lua', 'ene1_start', 'goal_line.ini')
+        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.98765')
+        txt = open(gl, encoding='ascii').read() if os.path.exists(gl) else ''
+        check(code == 0 and '[rt_suzuka]' in txt and 'LINE_PROGRESS=0.98765' in txt.split('\n'),
+              'ゴールラインの位置を Lua アプリに渡す (goal_line.ini の [rt_suzuka])')
+        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.5', '--track', 'other_track')
+        txt = open(gl, encoding='ascii').read() if os.path.exists(gl) else ''
+        check(code == 0 and '[other_track]' in txt and 'LINE_PROGRESS=0.50000' in txt and 'other_track' in out,
+              '--track のコースの値として渡す (コースがなければ知らせる)')
+        code, out = run(ac, '--donor', 'abarth500')
+        check(code == 0 and not os.path.exists(gl), '--goal-line なしで入れ直すと、前に渡した値を消す (アプリの決まった値を使う)')
+        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '-1')
+        check(code == 0 and not os.path.exists(gl), '--goal-line が負なら渡さない')
+        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.3', '--no-track')
+        check(code == 0 and not os.path.exists(gl), '--no-track なら渡さない')
+        code, out = run(ac, '--donor', 'abarth500', '--goal-line', '1.5')
+        check(code != 0, '--goal-line が 1 以上ならエラー')
+        code, out = run(ac, '--remove')
+        check(code == 0 and not os.path.exists(os.path.dirname(gl)), '--remove で Lua アプリ (goal_line.ini も) を消す')
 
         # 可変界磁の段を出してログを取るアプリ (取ったログは消さない)
         appd = os.path.join(ac, 'apps', 'python', 'ene1_kv40')
@@ -260,6 +290,14 @@ def main():
 
         code, out = run(ac, '--donor', 'nothing')
         check(code != 0, 'ない車を指定するとエラー')
+
+        # ドライバーのある車がどこにもない AC: ドライバーなし (driver3d.ini を消し、知らせる)
+        ac2 = os.path.join(tmp, 'ac2')
+        shutil.copytree(mod, os.path.join(ac2, 'content', 'cars', 'modcar'))
+        code, out = run(ac2, '--donor', 'modcar', '--no-track')
+        d2 = os.path.join(ac2, 'content', 'cars', cid)
+        check(code == 0 and not os.path.exists(os.path.join(d2, 'data', 'driver3d.ini')) and 'driver3d.ini' in out,
+              'ドライバーのある車がどこにもなければ、ドライバーなし (driver3d.ini を消して知らせる)')
 
     print()
     print('ALL PASS' if not FAILS else f'{len(FAILS)} FAIL')

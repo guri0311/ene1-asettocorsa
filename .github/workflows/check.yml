@@ -3,6 +3,7 @@
 #   - ini・lut の形、値、AC と同じ式で鈴鹿を走らせて鈴鹿シミュと比べる (tools/check_car.py)
 #   - AC に入れるスクリプトを、作りものの AC のフォルダで動かす (tools/test_install.py)
 #     Python 版 (install_car.py) と PowerShell 版 (install_car.ps1、Windows 用) の両方
+#   - AC のアプリを、作りものの AC で動かす (Python アプリ: tools/test_app.py、CSP の Lua アプリ: tools/test_lua_app.py)
 #   - Windows でも同じことを確かめ、install_windows.bat から動くかも見る
 name: check
 
@@ -36,6 +37,14 @@ jobs:
       - name: AC に入れるスクリプト (PowerShell 版を PowerShell 7 で)
         run: python3 tools/test_install.py --installer pwsh
 
+      - name: Python アプリ (ene1_kv40。作りものの ac・acsys で)
+        run: python3 tools/test_app.py
+
+      - name: CSP の Lua アプリ (ene1_start。作りものの ac・physics で、LuaJIT で動かす)
+        run: |
+          sudo apt-get install -y luajit
+          python3 tools/test_lua_app.py
+
       - name: 結果を Summary に出す
         if: always()
         run: |
@@ -64,6 +73,9 @@ jobs:
 
       - name: AC に入れるスクリプト (PowerShell 版を PowerShell 7 で)
         run: python tools/test_install.py --installer pwsh
+
+      - name: Python アプリ (ene1_kv40)
+        run: python tools/test_app.py
 
       - name: install_windows.bat から動く (作りものの AC のフォルダで)
         shell: cmd

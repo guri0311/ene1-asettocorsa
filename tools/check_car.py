@@ -9,14 +9,16 @@
 確かめること:
   1. ファイルの形: 要るファイルがあるか、ini の書き方 (ASCII、KEY=VALUE、行の途中のコメントなし)、
      lut の形、参照しているファイルがあるか、ui_car.json が JSON として読めるか
-  2. 値: tools/build_car.py の値 (重さ・タイヤ・CdA・Crr・ギア比など) と合っているか、範囲がおかしくないか
-  3. 走り: AC と同じ式で作ったデータを鈴鹿で走らせ、鈴鹿シミュ (電池の状態を AC と同じに固定) と比べる
+  2. 値: tools/build_car.py の値 (重さ・タイヤ・CdA・Crr・ギア比・モーターのトルク・ERS など) と合っているか、範囲がおかしくないか
+  3. 3D モデル (model/ene1_kv40.kn5): タイヤの位置と直径、車体の大きさ、カメラが車体の外 (ダッシュボードのカメラは中) にあるか
+  4. 走り: AC と同じ式で作ったデータを鈴鹿で走らせ、鈴鹿シミュ (電池の状態を AC と同じに固定) と比べる
 """
 
 import argparse
 import json
 import math
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +32,8 @@ REQUIRED_DATA = [
     'car.ini', 'engine.ini', 'drivetrain.ini', 'suspensions.ini', 'tyres.ini', 'aero.ini', 'brakes.ini',
     'electronics.ini', 'setup.ini', 'ai.ini', 'lods.ini', 'cameras.ini', 'dash_cam.ini', 'driver3d.ini',
     'colliders.ini', 'sounds.ini', 'power.lut', 'throttle.lut',
+    # ERS (KERS のボタンで上りだけ 12A)
+    'ers.ini', 'ers_12a.lut', 'ers_coast.lut', 'ers_ctrl_off.lut', 'ctrl_ers_0.ini',
 ]
 
 
@@ -49,6 +53,10 @@ class Report:
 
     def text(self, s=''):
         self.lines.append(s)
+
+
+def fmt_num(x):
+    return f'{x:g}'
 
 
 def close(a, b, rel=None, abs_=None):
@@ -160,6 +168,16 @@ def check_files(car, rep):
     for sec, kv in setup.items():
         if 'RATIOS' in kv:
             refs.append(kv['RATIOS'])
+    ers = m.read_ini(os.path.join(data, 'ers.ini'))
+    kin = ers.get('KINETIC', {})
+    for key in ('TORQUE_CURVE', 'COAST_CURVE'):
+        refs.append(kin.get(key, f'(ers.ini に {key} がない)'))
+    ctrl_name = f'ctrl_ers_{kin.get("DEFAULT_CONTROLLER", "0")}.ini'
+    refs.append(ctrl_name)
+    if os.path.exists(os.path.join(data, ctrl_name)):
+        for sec, kv in m.read_ini(os.path.join(data, ctrl_name)).items():
+            if kv.get('LUT'):
+                refs.append(kv['LUT'])
     missing = [r for r in refs if not os.path.exists(os.path.join(data, r))]
     rep.ok(not missing, 'ini が参照しているファイルがすべてある', ', '.join(missing))
 
@@ -271,8 +289,14 @@ def check_values(car, rep, P):
     rep.ok(P['noseToFrontAxleM'] + P['wheelbaseM'] < P['bodyLengthM'] and 0 < P['eyeFromNoseM'] < P['bodyLengthM'],
            '後輪とドライバーの目が車体の中にある',
            f'先端から 後輪 {P["noseToFrontAxleM"] + P["wheelbaseM"]:.2f} m・目 {P["eyeFromNoseM"]} m / 全長 {P["bodyLengthM"]} m')
-    inboard = float(susp['FRONT']['WBCAR_TOP_FRONT'].split(',')[0])
-    rep.ok(inboard < float(susp['FRONT']['TRACK']) / 2, '前のサスペンションの車体側の点が、車の真ん中を越えない')
+    # サスペンションの点 (x は車の内側が +)。内側へ TRACK の半分より出ると、車の真ん中を越えて反対側に出る
+    for sec, name in (('FRONT', '前'), ('REAR', '後ろ')):
+        half = float(susp[sec]['TRACK']) / 2
+        xs = {k: float(v.split(',')[0]) for k, v in susp[sec].items() if k.startswith('WBCAR_') or k.startswith('WBTYRE_')}
+        arm = min(abs(xs[f'WBCAR_{a}'] - xs[f'WBTYRE_{a.split("_")[0]}']) for a in ('TOP_FRONT', 'TOP_REAR', 'BOTTOM_FRONT', 'BOTTOM_REAR'))
+        rep.ok(max(xs.values()) < half and half - min(xs.values()) <= P['bodyWidthM'] / 2 and arm >= 0.05,
+               f'{name}のサスペンションの点が車の真ん中を越えず、車体の幅に収まる (アームの横の長さ 5cm 以上)',
+               f'内側へ最大 {max(xs.values()):+.3f} m / トレッドの半分 {half:.3f} m、アーム {arm:.3f} m')
 
     # ハンドル: 前輪の切れ角 = STEER_LOCK / STEER_RATIO。外側の前輪が回る半径 = ホイールベース / sin(切れ角)
     ctrl = ini['car']['CONTROLS']
@@ -324,8 +348,23 @@ def check_values(car, rep, P):
            '界磁の切り替えは速く、アクセルを戻さない (変速の時間 20ms 以下、アクセルを切らない)',
            f'{gb["CHANGE_UP_TIME"]} / {gb["CHANGE_DN_TIME"]} ms')
     t_max, p_max = acc.power_lut_max()
-    rep.ok(5.0 <= t_max <= 6.5, 'power.lut の最大トルク (モーター 50A x チェーンの効率)', f'{t_max:.3f} N*m')
-    rep.ok(150 <= p_max <= 230, 'power.lut の最大の出力 (電池 10A から)', f'{p_max:.0f} W')
+    # 止まっているとき (逆起電力 0) のモーター電流: motorMaxA か、電池の電流の上限で出せる電力 (銅損だけ) の小さい方
+    sp = dict(m.SIM_DEFAULTS)
+    sp.update(b.sim_params(P))
+    sp['freezeBatteryAt'] = P['acBatteryUsed']
+    bat = m.Battery(sp)
+    ocv = bat.ocv(0.0)
+    cap = sp['maxCurrentA']
+    p_bat = cap * (ocv - bat.r * cap) * sp['ctrlEff']
+    im0 = min(P['motorMaxA'], math.sqrt(p_bat / m.MOTOR.r_copper))
+    k0 = m.field_list(sp)[0]
+    t_exp = m.MOTOR.ke * k0 * (im0 - m.MOTOR.i_fric) * P['chainEff']
+    rep.ok(close(t_max, t_exp, rel=0.01),
+           f'power.lut の最大トルク = モーター {im0:.0f}A (motorMaxA {fmt_num(P["motorMaxA"])}A) の 0 段のトルク x チェーンの効率 (1% 以内)',
+           f'{t_max:.3f} / {t_exp:.3f} N*m')
+    p_lim = p_bat * P['chainEff']
+    rep.ok(0.6 * p_lim <= p_max <= p_lim, f'power.lut の最大の出力が、電池 {fmt_num(cap)}A で出せる電力 x 効率より小さい',
+           f'{p_max:.0f} W / {p_lim:.0f} W')
     zero_rpm = next((r for r, t in acc.power if t < 0.01 * t_max), None)
     rep.ok(zero_rpm is not None and zero_rpm < acc.limiter, 'トルクが 0 になってからリミッター', f'{zero_rpm} rpm < {acc.limiter:.0f} rpm')
     rep.ok(0 < acc.minimum <= 50, 'MINIMUM (アイドルの回転数) が低い', f'{acc.minimum:.0f} rpm')
@@ -338,11 +377,208 @@ def check_values(car, rep, P):
            float(car_ini['FUEL']['FUEL']) <= full, '燃料計の満タン = 電池の容量', f'{full} L')
     wear = m.read_lut(os.path.join(data, tyr['FRONT']['WEAR_CURVE']))
     rep.ok(all(close(y, 100, abs_=1e-6) for _, y in wear), 'タイヤの摩耗の表が 100% (減らない)')
+    check_ers(data, acc, rep, P)
     return acc
+
+
+def check_ers(data, acc, rep, P):
+    """ERS (KERS のボタンで上りだけ 12A): 回生がないこと、足すトルク、1 周に足せる量"""
+    ers = m.read_ini(os.path.join(data, 'ers.ini'))
+    kin = ers['KINETIC']
+    rep.ok(float(kin['CHARGE_K']) == 0 and float(kin['NEGATIVE_INPUT_CHARGE_K']) == 0
+           and float(ers.get('HEAT', {}).get('CHARGE_K', '0')) == 0,
+           'ERS: 回生がない (ためる係数がすべて 0。チーム)')
+    coast = m.read_lut(os.path.join(data, kin['COAST_CURVE']))
+    rep.ok(all(y == 0 for _, y in coast) and coast[-1][0] >= acc.limiter,
+           'ERS: 減速の力 (COAST_CURVE) が 0 で、表がリミッターの回転数まである', f'{coast[-1][0]:.0f} rpm')
+    ctrl = m.read_ini(os.path.join(data, f'ctrl_ers_{kin["DEFAULT_CONTROLLER"]}.ini'))
+    off = [m.read_lut(os.path.join(data, kv['LUT'])) for kv in ctrl.values() if kv.get('LUT')]
+    rep.ok(kin['HAS_BUTTON_OVERRIDE'] == '1' and off and all(y == 0 for t in off for _, y in t),
+           'ERS: ボタンを押していないときは足さない (コントローラーの表が 0、ボタンで足す)')
+    lut = m.read_lut(os.path.join(data, kin['TORQUE_CURVE']))
+    want = b.ers_torque_points(P)
+    raw = [(r, max(0.0, a - c)) for (r, a), (_r, c) in zip(b.motor_torque_points(P, boost_a=P['ersBoostA']),
+                                                          b.motor_torque_points(P))]
+    worst = max(abs(m.interp(lut, r) - t) for r, t in raw)
+    rep.ok(worst <= 0.0035 and all(y >= 0 for _, y in lut),
+           f'ERS: 足すトルクが {P["ersBoostA"]:g}A と {P["maxCurrentA"]:g}A のモーターのトルクの差 (ずれ 0.0035N*m 以内)',
+           f'いちばん大きなずれ {worst:.4f} N*m、{len(lut)} 点')
+    rep.ok(lut[-1][1] == 0 and lut[-1][0] >= acc.limiter and len(lut) == len(want),
+           'ERS: 電圧の壁から先は 0 (表がリミッターの回転数まであり、端の値が 0)', f'端 {lut[-1][0]:.0f} rpm')
+    kj = float(kin['MAX_KJ_PER_LAP'])
+    rep.ok(close(kj, b.ers_kj_per_lap(P), rel=0.002),
+           'ERS: 1 周に足せる量が鈴鹿シミュの「上りだけ 12A」で増えた仕事と同じ', f'{kj} kJ')
 
 
 # ---------------------------------------------------------------------------
 #  3. 走り
+
+MODEL_KN5 = os.path.join(ROOT, 'model', 'ene1_kv40.kn5')
+
+
+def read_kn5_meshes(path):
+    """kn5 (AC の 3D モデル) のメッシュの名前と頂点の位置 (モデルの座標: +X 左・+Y 上・+Z 前、m)。
+    形は model/src/kn5.py の read_kn5 と同じ (version 5)。numpy を使わない"""
+    with open(path, 'rb') as f:
+        buf = f.read()
+    pos = [0]
+
+    def take(n):
+        v = buf[pos[0]:pos[0] + n]
+        pos[0] += n
+        return v
+
+    def i32():
+        return struct.unpack('<i', take(4))[0]
+
+    def text():
+        return take(i32()).decode('utf-8', 'replace')
+
+    if take(6) != b'sc6969':
+        raise ValueError('kn5 ではない')
+    if i32() > 5:
+        i32()
+    for _ in range(i32()):                     # 絵 (読み飛ばす)
+        i32()
+        text()
+        take(i32())
+    for _ in range(i32()):                     # 材質 (読み飛ばす)
+        text()
+        text()
+        take(2)
+        i32()
+        for _ in range(i32()):
+            text()
+            take(40)
+        for _ in range(i32()):
+            text()
+            i32()
+            text()
+    meshes = {}
+
+    def mul(a, c):
+        return [[sum(a[r][k] * c[k][col] for k in range(4)) for col in range(4)] for r in range(4)]
+
+    def node(parent):
+        cls = i32()
+        name = text()
+        nch = i32()
+        take(1)
+        mat = parent
+        if cls == 1:                           # 位置を変える入れ物 (行列は 行ベクトル x 行列)
+            v = struct.unpack('<16f', take(64))
+            mat = mul([list(v[r * 4:r * 4 + 4]) for r in range(4)], parent)
+        elif cls == 2:                         # メッシュ (頂点 44 バイト: 位置・法線・UV・接線)
+            take(3)
+            vb = take(i32() * 44)
+            pts = [(x * mat[0][0] + y * mat[1][0] + z * mat[2][0] + mat[3][0],
+                    x * mat[0][1] + y * mat[1][1] + z * mat[2][1] + mat[3][1],
+                    x * mat[0][2] + y * mat[1][2] + z * mat[2][2] + mat[3][2])
+                   for x, y, z in struct.iter_unpack('<3f32x', vb)]
+            take(i32() * 2)
+            take(4 + 4 + 8 + 16 + 1)
+            meshes.setdefault(name, []).extend(pts)
+        else:
+            raise ValueError(f'kn5 の知らない形 ({cls})')
+        for _ in range(nch):
+            node(mat)
+
+    node([[1.0 if r == c else 0.0 for c in range(4)] for r in range(4)])
+    return meshes
+
+
+def check_model(car, rep, P):
+    """3D モデル (model/ene1_kv40.kn5) とデータが合うか: タイヤの位置と大きさ、車体の大きさ、カメラが車体の外 (ダッシュボードの
+    カメラと目は中) にあるか。モデルの原点は重心の真下の地面 (car.ini の GRAPHICS_OFFSET でずらす)"""
+    if not os.path.exists(MODEL_KN5):
+        rep.ok(True, '3D モデル (model/ene1_kv40.kn5) がないので、比べない')
+        return
+    ini = m.ACCar(os.path.join(CARS_DIR, car['id'], 'data')).ini
+    meshes = read_kn5_meshes(MODEL_KN5)
+    geo = b.geometry(P)
+    susp = ini['suspensions']
+    h = -float(ini['car']['BASIC']['GRAPHICS_OFFSET'].split(',')[1])
+
+    def box(names):
+        pts = [q for n in names for q in meshes.get(n, [])]
+        return [(min(q[i] for q in pts), max(q[i] for q in pts)) for i in range(3)] if pts else None
+
+    # タイヤ: 前は トレッドの半分 (左 = +X)、後ろは真ん中。前後は 重心から前輪 = ホイールベース x (1 - CG_LOCATION)
+    wb = float(susp['BASIC']['WHEELBASE'])
+    cg = float(susp['BASIC']['CG_LOCATION'])
+    z_f, z_r = wb * (1 - cg), -wb * cg
+    want = {'TYRE_LF': (float(susp['FRONT']['TRACK']) / 2, z_f), 'TYRE_RF': (-float(susp['FRONT']['TRACK']) / 2, z_f),
+            'TYRE_LR': (0.0, z_r)}
+    worst = 0.0
+    detail = []
+    for name, (x, z) in want.items():
+        bx = box([name])
+        if bx is None:
+            worst = 1.0
+            detail.append(f'{name} がない')
+            continue
+        cx, cz = sum(bx[0]) / 2, sum(bx[2]) / 2
+        d = bx[1][1] - bx[1][0]
+        worst = max(worst, abs(cx - x), abs(cz - z), abs(d - P['tireDiameterM']), abs(bx[1][0]))
+        detail.append(f'{name} x {cx:+.3f} z {cz:+.3f} 直径 {d:.3f}')
+    rep.ok(worst < 0.003, '3D モデルのタイヤの位置と直径が suspensions.ini・タイヤの外径と合う (3mm 以内、地面に接する)',
+           '、'.join(detail))
+
+    body_names = [n for n in meshes if n.startswith('BODY')]
+    bb = box(body_names)
+    nose = b.nose_z(P, geo)
+    rep.ok(abs(bb[2][1] - nose) < 0.005 and abs((bb[2][1] - bb[2][0]) - P['bodyLengthM']) < 0.01
+           and abs((bb[0][1] - bb[0][0]) - P['bodyWidthM']) < 0.01 and abs(bb[1][0] - P['groundClearanceM']) < 0.003,
+           '3D モデルの車体の先端の位置・全長・全幅・地面からの高さが値と合う',
+           f'先端 Z {bb[2][1]:+.3f} (値 {nose:+.3f})、{bb[2][1] - bb[2][0]:.3f} x {bb[0][1] - bb[0][0]:.3f} m、'
+           f'底 {bb[1][0]:.3f} m、上 {bb[1][1]:.3f} m (全高の値 {P["bodyHeightM"]} m)')
+
+    # 車体の外側 (塗った所と窓・キャノピー) の、前後の位置ごとの幅と高さで、中か外かを見る
+    body = [q for n in meshes if n.startswith('BODY') or n.startswith('GLASS') for q in meshes[n]]
+
+    def slice_at(z):
+        sel = [q for q in body if abs(q[2] - z) < 0.03]
+        if not sel:
+            return None
+        return max(abs(q[0]) for q in sel), min(q[1] for q in sel), max(q[1] for q in sel)
+
+    def inside(x, y, z):
+        sl = slice_at(z)
+        return sl is not None and abs(x) < sl[0] and sl[1] < y < sl[2]
+
+    def cam(text):
+        x, y, z = (float(v) for v in text.split(','))
+        return x, y + h, z                     # 重心から → モデルの座標
+
+    g = ini['car']['GRAPHICS']
+    outside = {'BUMPER_CAMERA_POS': cam(g['BUMPER_CAMERA_POS']), 'BONNET_CAMERA_POS': cam(g['BONNET_CAMERA_POS']),
+               'MIRROR_POSITION': cam(g['MIRROR_POSITION'])}
+    cams = m.read_ini(os.path.join(CARS_DIR, car['id'], 'data', 'cameras.ini'))
+    for sec in sorted(cams):
+        outside[f'cameras.ini {sec}'] = cam(cams[sec]['POSITION'])
+    bad = [k for k, q in outside.items() if inside(*q)]
+    rep.ok(not bad, 'カメラ (バンパー・ボンネット・ミラー・cameras.ini) が 3D モデルの車体の外にある',
+           ', '.join(bad) if bad else f'{len(outside)} 個')
+    front = {k: q for k, q in outside.items() if k in ('BUMPER_CAMERA_POS', 'cameras.ini CAMERA_2')}
+    rep.ok(all(q[2] > bb[2][1] for q in front.values()), 'バンパーのカメラと CAMERA_2 は車体の先端より前',
+           ', '.join(f'{k} Z {q[2]:+.3f}' for k, q in front.items()) + f' / 先端 {bb[2][1]:+.3f}')
+
+    can = box(['GLASS_CANOPY'])
+    dash = cam(m.read_ini(os.path.join(CARS_DIR, car['id'], 'data', 'dash_cam.ini'))['DASH_CAM']['POS'])
+    glass = [q[1] for q in meshes.get('GLASS_CANOPY', []) if abs(q[2] - dash[2]) < 0.02 and abs(q[0]) < 0.03]
+    rep.ok(can is not None and glass and can[2][0] < dash[2] < can[2][1] and 0.02 < min(glass) - dash[1] < 0.15
+           and inside(*dash),
+           'ダッシュボードのカメラは車の中で、キャノピー (前の透明な所) のすぐ下 (前が見える)',
+           f'Z {dash[2]:+.3f} (キャノピー {can[2][0]:+.3f}〜{can[2][1]:+.3f})、キャノピーの {min(glass) - dash[1]:.3f} m 下'
+           if can and glass else 'キャノピーがない')
+    eyes = cam(g['DRIVEREYES'])
+    rep.ok(inside(*eyes), 'ドライバーの目は車体の中', f'Z {eyes[2]:+.3f}、地面から {eyes[1]:.3f} m')
+    shadow = m.read_ini(os.path.join(CARS_DIR, car['id'], 'data', 'ambient_shadows.ini'))['SETTINGS']
+    rep.ok(max(abs(bb[0][0]), bb[0][1]) <= float(shadow['WIDTH']) <= max(abs(bb[0][0]), bb[0][1]) + 0.1
+           and max(abs(bb[2][0]), bb[2][1]) - 0.1 <= float(shadow['LENGTH']) <= max(abs(bb[2][0]), bb[2][1]) + 0.1,
+           '車の下の影 (ambient_shadows.ini の幅と長さの半分) が車体の大きさに合う',
+           f'{shadow["WIDTH"]} x {shadow["LENGTH"]} m')
+
 
 def check_driving(car, acc, rep, P, quick):
     sp = dict(b.sim_params(P), freezeBatteryAt=P['acBatteryUsed'])
@@ -376,6 +612,20 @@ def check_driving(car, acc, rep, P, quick):
             rep.ok(close(lap['fuelL'] * P['batteryGaugeMahPerL'], sl['mAh'], rel=0.01),
                    '全開の 1 周で、燃料計の減りが鈴鹿シミュの電池の使用量と合う',
                    f'{lap["fuelL"] * P["batteryGaugeMahPerL"]:.0f} / {sl["mAh"]:.0f} mAh')
+
+    # ERS (KERS のボタン) を上りで押す (鈴鹿シミュの「上りだけ 12A」)
+    data = os.path.join(CARS_DIR, car['id'], 'data')
+    kin = m.read_ini(os.path.join(data, 'ers.ini'))['KINETIC']
+    ers = {'lut': m.read_lut(os.path.join(data, kin['TORQUE_CURVE'])), 'kj': float(kin['MAX_KJ_PER_LAP']),
+           'grade': m.SIM_DEFAULTS['boostGrade']}
+    r = m.ac_simulate(acc, temp_c=20, dt=dt, ers=ers, current_model=sp)
+    s = m.simulate(dict(sp, attacks=1, boostA=P['ersBoostA']))
+    lap, sl = r['laps'][0], s['attacks'][0]
+    rows.append((f'上りで ERS ({P["ersBoostA"]:g}A)', lap, sl, r['topKmh'], s['topKmh']))
+    rep.ok(close(lap['lapS'], sl['lapS'], rel=lap_tol),
+           f'ERS を上りで押した 1 周が鈴鹿シミュの「上りだけ {P["ersBoostA"]:g}A」と合う ({lap_tol * 100:.0f}% 以内)',
+           f'AC {m.fmt_lap(lap["lapS"])} (ERS {lap["ersS"]:.0f} 秒・{lap["ersKJ"]:.2f}kJ) / シミュ {m.fmt_lap(sl["lapS"])} '
+           f'(12A {sl["boostS"]:.0f} 秒)')
 
     # 24V だけ (ギア 1〜7 速。48V に切り替えない)
     n24 = len(b.field_ratios(P))
@@ -438,6 +688,9 @@ def main():
         rep.text()
         rep.text('### 値')
         acc = check_values(car, rep, P)
+        rep.text()
+        rep.text('### 3D モデル (model/ene1_kv40.kn5) との比べ')
+        check_model(car, rep, P)
         rep.text()
         rep.text('### 走り (AC と同じ式で、鈴鹿フルコースを止まった状態から 1 周)')
         rows, gear_rows, temp_rows, full3 = check_driving(car, acc, rep, P, args.quick)
