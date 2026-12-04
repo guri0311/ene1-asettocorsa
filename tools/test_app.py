@@ -640,7 +640,9 @@ def test_goal_lap(app_dir, acdir):
           '決まった値: 大文字と小文字は区別しない、ほかのレイアウトにはない')
     # Lua アプリと同じ決まった値か
     lua = open(os.path.join(ROOT, 'apps', 'lua', 'ene1_start', 'ene1_start.lua'), encoding='utf-8').read()
-    check("['rt_suzuka/suzukagp'] = 0.0525, ['rt_suzuka'] = 0.0525" in lua, 'Lua アプリ (ene1_start) と同じ決まった値')
+    check("['rt_suzuka/suzukagp'] = 0.0525, ['rt_suzuka/suzukagp_ene1'] = 0.0525, ['rt_suzuka'] = 0.0525" in lua,
+          'Lua アプリ (ene1_start) と同じ決まった値')
+    check(app.builtin_goal('rt_suzuka', 'suzukagp_ene1') == 0.0525, '決まった値: バックストレートを直したレイアウト (suzukagp_ene1) も 0.0525')
 
 
 if __name__ == '__main__':

@@ -46,7 +46,8 @@ COLUMNS = ['time_s', 'lap', 'lap_time_s', 'spline', 'speed_kmh', 'gear', 'pack',
 # the goal line of the Lua app ene1_start when no goal_line.ini names this track (keep the same as its
 # BUILTIN). rt_suzuka suzukagp: 0.0525 = distance 0 of the Suzuka sim (the control line), found by laying
 # the height of the AI line over the height chart of the race rules (2026-12-04)
-GOAL_BUILTIN = {'rt_suzuka/suzukagp': 0.0525, 'rt_suzuka': 0.0525}
+# (suzukagp_ene1: the same track with the back straight following the height chart; the same AI line length)
+GOAL_BUILTIN = {'rt_suzuka/suzukagp': 0.0525, 'rt_suzuka/suzukagp_ene1': 0.0525, 'rt_suzuka': 0.0525}
 GOAL_MAX_STEP = 0.01   # track pos: a longer jump in one frame is a move (the Lua app, the pits), not driving
 GOAL_MIN_KMH = 1.0     # km/h: slower is not driving over the line (a car put on the line stands still)
 

@@ -164,6 +164,17 @@ KERS のボタンを押している間だけ、電池の電流の上限を 10A �
 - **コースのファイルは変えない**。前のバージョンは、コースに CSP のコースのスクリプト（`extension\ene1_start_on_line.lua`）を入れ、`data\surfaces.ini` に `[_SCRIPTING_PHYSICS]` を足していたが、CSP がコースのスクリプトに車を動かさせてくれなかった（「Physics API is not available here」。2026-12-03 にチームのログで確かめた）のでやめた。入れ直すか `-Remove` / `--remove` で、前のバージョンが入れたものを戻す（`surfaces.ini` は残しておいたもと `surfaces.ini.ene1_backup` に戻す。`ext_config.ini` は足した行だけを消し、改行の形もそのまま）。`-NoTrack` / `--no-track` なら、入れるときも消すときもコースには触らない
 - **AC の中で確かめること**: CSP の版によって、使っている値（`ac.getTrackLayout`・`isInMainMenu`・`ac.onSessionStart`・`ac.storage` など）がないことがある。ないときも止まらないように書いたが、いまの CSP で車が移ること（セッションの始まり・ピットに戻ったとき・メニューを閉じたあと）は AC で確かめる（`tools/test_lua_app.py` は作りものの CSP で確かめるだけ）
 
+### 鈴鹿のバックストレートを大会資料に合わせたレイアウト（suzukagp_ene1）
+
+`rt_suzuka` の AI ラインの標高は、大会資料（2026 KV-40 特別規則 付則1）の標高図と 1 周で RMS 0.25m まで合う。違いが目立つのはバックストレートの 4,250〜4,650m（コントロールラインからの距離）で、AC はほぼ平ら、資料の図は +0.2〜0.4% の上り。チームの希望で（2026-12-04）、ここを資料の図に合わせたレイアウト `suzukagp_ene1`（CM での名前は「… Japan GP (Ene-1 back straight)」）を作れるようにした。
+
+- 作り方: `python3 tools/suzuka_backstraight/make_layout.py "<AC>/content/tracks/rt_suzuka" 出力フォルダ`（NumPy と SciPy が要る）。**元のファイルは読むだけで書き換えない**。出力フォルダの `rt_suzuka` の中身（`*_ene1.kn5`・`models_suzukagp_ene1.ini`・`suzukagp_ene1/`・`ui/suzukagp_ene1/`）を、AC の `rt_suzuka` に足す
+- 直すのは 4,200〜4,800m（外の 40m でなめらかに 0 にする）。下げる所は最大 0.68m、上げる所は最大 0.76m。路面（見た目と当たり判定）・縁石・壁・柵・看板・草など、AI ラインから横 70m まで（25m より外は少しずつ弱める）を動かす。AI ラインより 6m 以上低い所は動かさないので、立体交差の下の道（デグナーからヘアピンへの道）は変わらない。AI ライン・コースのふちの線も同じだけ動かす
+- 直したあとの AI ラインは、4,100〜4,900m で資料の図と RMS 0.04m（前は 0.37m）
+- 気をつけること: 直す量は、資料の図を読み取った値と AC の差なので、図の読み取りの誤差（±0.3m くらい）も入る。この区間は、図の線が格子線と重なっていて読み取りにくい所（鈴鹿シミュの `digitize_elevation.py` の説明）で、AC のもとのコース（レーザースキャンの ACC の鈴鹿から作ったと思われる）の方が本物に近い可能性もある。どちらでも上る高さの合計は同じで、タイムや電池の量への影響は小さい
+- CSP の陰の付け方のファイル（`rt_suzuka.vao-patch`）は `rt_suzuka.kn5` 用。新しい `rt_suzuka_ene1.kn5` にも使うには、`rt_suzuka.vao-patch` を `rt_suzuka_ene1.vao-patch` という名前でコピーする（点の数は同じ）
+- ゴールラインの決まった値（0.0525）は、`suzukagp_ene1` でも同じ（Lua アプリと Python アプリ）
+
 ### スクリプトを使わずに手で入れる場合
 
 1. このリポジトリの `content/cars/ene1_kv40` を AC の `content/cars/`（Windows なら `assettocorsa\content\cars\`）にコピーする
@@ -491,6 +502,7 @@ install_windows.bat           Windows で install_car.ps1 を動かす (ダブ�
 tools/test_install.py         入れるスクリプト (Python 版・PowerShell 版) を作りものの AC のフォルダで確かめる
 tools/test_app.py             Python アプリを作りものの ac・acsys で確かめる
 tools/test_lua_app.py         Lua アプリを作りものの CSP で確かめる (Lua が要る)
+tools/suzuka_backstraight/    rt_suzuka に、バックストレートを大会資料の標高図に合わせたレイアウト suzukagp_ene1 を作る (元のファイルは書き換えない)
 .github/workflows/check.yml   push と PR のたびに上の確認を回す
 ```
 

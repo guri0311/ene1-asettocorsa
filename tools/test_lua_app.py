@@ -249,6 +249,7 @@ check(#MOVES == 0 and CALLS == 0, 'rt_suzuka でも suzukagp でないレイア�
 check(M.builtinFor('RT_Suzuka', 'SuzukaGP') == 0.0525, '決まった値: 大文字と小文字は区別しない')
 check(M.builtinFor('rt_suzuka', '') == 0.0525 and M.builtinFor('rt_suzuka', nil) == 0.0525,
   '決まった値: レイアウトが空のときは rt_suzuka の値')
+check(M.builtinFor('rt_suzuka', 'suzukagp_ene1') == 0.0525, '決まった値: バックストレートを直したレイアウト (suzukagp_ene1) も同じ')
 check(M.builtinFor('rt_suzuka', 'east') == nil and M.builtinFor('other', '') == nil, '決まった値: ほかのレイアウト・コースにはない')
 ''',
     'no_layout_fn': r'''

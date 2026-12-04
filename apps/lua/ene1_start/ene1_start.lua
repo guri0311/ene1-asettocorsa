@@ -27,8 +27,9 @@ local WAIT_S = 0.5            -- 移すまで待つ時間 (物理が動き出す
 -- rt_suzuka の suzukagp は 0.0525。鈴鹿シミュ (大会資料の標高図) の距離 0 = コントロールラインの位置で、AI のラインの
 -- 標高を大会資料の図に重ねて決めた (2026-12-04)。AC のコースの計測ライン (0.00065。2026-12-03 にチームが測った) は、
 -- そこから約 300m 手前のスタートライン側にある。レイアウトが空のとき (CSP の版によって ac.getTrackLayout がない) も
--- 同じ値にする。rt_suzuka のほかのレイアウトには使わない。Python アプリ (ene1_kv40) も同じ値を持っている
-local BUILTIN = { ['rt_suzuka/suzukagp'] = 0.0525, ['rt_suzuka'] = 0.0525 }
+-- 同じ値にする。suzukagp_ene1 (バックストレートの勾配を大会資料の標高図に合わせたレイアウト。AI のラインの長さは
+-- suzukagp と同じ) も同じ値。rt_suzuka のほかのレイアウトには使わない。Python アプリ (ene1_kv40) も同じ値を持っている
+local BUILTIN = { ['rt_suzuka/suzukagp'] = 0.0525, ['rt_suzuka/suzukagp_ene1'] = 0.0525, ['rt_suzuka'] = 0.0525 }
 
 local M = {}                  -- テスト (tools/test_lua_app.py) から中を見るための入れ物
 
