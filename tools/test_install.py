@@ -34,6 +34,7 @@ PS_ARGS = {
 
 VERBOSE = False
 LAST_OUT = ['']
+EXTRA_ENV = {}
 
 
 def check(cond, what):
@@ -51,7 +52,7 @@ def touch(path, text='x'):
 
 def run(ac, *args):
     args = ['--ac', ac, *args]
-    env = dict(os.environ, PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
+    env = dict(os.environ, PYTHONUTF8='1', PYTHONIOENCODING='utf-8', **EXTRA_ENV)
     if INSTALLER == 'python':
         cmd = [sys.executable, SCRIPT, *args]
     else:
@@ -305,6 +306,8 @@ def main():
         code, out = run(ac, '--donor', 'nothing')
         check(code != 0, 'ない車を指定するとエラー')
 
+        test_layout(tmp, k)
+
         # ドライバーのある車がどこにもない AC: ドライバーなし (driver3d.ini を消し、知らせる)
         ac2 = os.path.join(tmp, 'ac2')
         shutil.copytree(mod, os.path.join(ac2, 'content', 'cars', 'modcar'))
@@ -316,6 +319,112 @@ def main():
     print()
     print('ALL PASS' if not FAILS else f'{len(FAILS)} FAIL')
     return 1 if FAILS else 0
+
+
+def write_patch(path, files):
+    """差分のファイル (track_patch/*.bin と同じ形) を書く。files = [(kind, src, dst, 元のバイト列, [位置], [値])]"""
+    import hashlib
+    out = bytearray(b'ENE1TRK1') + struct.pack('<i', len(files))
+    for kind, src, dst, data, pos, val in files:
+        out += struct.pack('<i', kind)
+        for s in (src, dst):
+            b = s.encode('utf-8')
+            out += struct.pack('<i', len(b)) + b
+        out += hashlib.sha256(data).digest() + struct.pack('<i', len(pos))
+        out += struct.pack('<%dI' % len(pos), *pos) + struct.pack(('<%df' if kind == 0 else '<%di') % len(val), *val)
+    with open(path, 'wb') as f:
+        f.write(bytes(out))
+
+
+def f32(x):
+    return struct.unpack('<f', struct.pack('<f', x))[0]
+
+
+def test_layout(tmp, donor):
+    """鈴鹿のバックストレートを直したレイアウト (suzukagp_ene1) を、作りもののコースと差分で作る"""
+    ac = os.path.join(tmp, 'ac_layout')
+    shutil.copytree(donor, os.path.join(ac, 'content', 'cars', 'abarth500'))
+    with open(os.path.join(ac, 'content', 'cars', 'abarth500', 'sfx', 'GUIDs.txt'), 'w') as f:
+        f.write('{1} event:/cars/abarth500/engine_ext\n{3} bank:/abarth500\n')
+    trk = os.path.join(ac, 'content', 'tracks', 'rt_suzuka')
+    # 作りもののコース: kn5 (中身は float の並び)、AI ライン、ふちの線 (CRLF の csv)、models の ini、ui
+    floats = [1.1, -2.5, 100.25, 0.0, 7.0]
+    kn5 = b'KN5HEAD!' + struct.pack('<5f', *floats) + b'tail'
+    ai = struct.pack('<4i', 7, 2, 0, 0) + struct.pack('<4fi', 1.0, 2.0, 3.0, 0.0, 0) + struct.pack('<4fi', 4.0, 5.5, 6.0, 1.0, 1)
+    csv = (b'385.1592,-18.4391,226.4601,0.000023\r\n1.0,-0.0040,2.0,0.1\r\n1.0,-0.0040,2.0,0.2\r\n'
+           b'1.0,12.0000,2.0,0.3\r\n1.0,5.5000,2.0,0.4\r\n')
+    models = (b'[MODEL_0]\r\nFILE=rt_suzuka.kn5\r\nPOSITION=0,0,0\r\n\r\n[MODEL_1]\r\nFILE=other.kn5\r\n'
+              b'POSITION=0,0,0\r\n\r\n[MODEL_2]\r\nFILE=rt_suzuka.kn5x\r\n')
+    ui = (b'{\r\n  "name": "Suzuka \\"GP\\" \xe9",\r\n  "description": "desc<br>",\r\n  "tags": ["circuit"]\r\n}\r\n')
+    files = {'rt_suzuka.kn5': kn5, 'other.kn5': b'other', 'rt_suzuka.vao-patch': b'vao',
+             'suzukagp/ai/fast_lane.ai': ai, 'suzukagp/data/side_l.csv': csv, 'suzukagp/data/surfaces.ini': b'[S]\r\n',
+             'suzukagp/map.png': b'png', 'models_suzukagp.ini': models, 'ui/suzukagp/ui_track.json': ui,
+             'ui/suzukagp/preview.png': b'prev'}
+    for rel, data in files.items():
+        path = os.path.join(trk, *rel.split('/'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(data)
+    patch = os.path.join(tmp, 'patch.bin')
+    write_patch(patch, [
+        (0, 'rt_suzuka.kn5', 'rt_suzuka_ene1.kn5', kn5, [8, 12, 24], [0.3, 0.125, -0.7]),
+        (0, 'suzukagp/ai/fast_lane.ai', 'suzukagp_ene1/ai/fast_lane.ai', ai, [40], [0.25]),
+        (1, 'suzukagp/data/side_l.csv', 'suzukagp_ene1/data/side_l.csv', csv, [0, 1, 2, 3], [5000, 100, 20, -120001]),
+    ])
+    EXTRA_ENV['ENE1_TRACK_PATCH'] = patch
+    try:
+        before = snapshot(trk)
+        code, out = run(ac, '--donor', 'abarth500', '--dry-run')
+        check(code == 0 and snapshot(trk) == before, 'レイアウト: --dry-run ではコースのファイルを変えない')
+        code, out = run(ac, '--donor', 'abarth500')
+        new = snapshot(trk)
+        check(code == 0 and all(new[k] == v for k, v in before.items()), 'レイアウト: もとのコースのファイルは変えない')
+        exp = bytearray(kn5)
+        for o, d in ((8, 0.3), (12, 0.125), (24, -0.7)):
+            struct.pack_into('<f', exp, o, struct.unpack_from('<f', exp, o)[0] + f32(d))
+        g = lambda rel: new.get(os.path.join(*rel.split('/')))
+        check(g('rt_suzuka_ene1.kn5') == bytes(exp), 'レイアウト: kn5 の点の高さに差分を足す (float32 で丸める)')
+        exp_ai = bytearray(ai)
+        struct.pack_into('<f', exp_ai, 40, 5.5 + 0.25)
+        check(g('suzukagp_ene1/ai/fast_lane.ai') == bytes(exp_ai), 'レイアウト: AI ラインの高さに差分を足す')
+        check(g('suzukagp_ene1/data/side_l.csv') == (b'385.1592,-17.9391,226.4601,0.000023\r\n1.0,0.0060,2.0,0.1\r\n'
+                                                     b'1.0,-0.0020,2.0,0.2\r\n1.0,-0.0001,2.0,0.3\r\n1.0,5.5000,2.0,0.4\r\n'),
+              'レイアウト: ふちの線 (csv) の高さを 0.0001m 単位で足す (CRLF もそのまま)')
+        check(g('suzukagp_ene1/data/surfaces.ini') == b'[S]\r\n' and g('suzukagp_ene1/map.png') == b'png',
+              'レイアウト: suzukagp のほかのファイルはそのままコピー')
+        check(g('rt_suzuka_ene1.vao-patch') == b'vao', 'レイアウト: CSP の vao-patch も新しい kn5 の名前でコピー')
+        check(g('models_suzukagp_ene1.ini') == models.replace(b'FILE=rt_suzuka.kn5\r\n', b'FILE=rt_suzuka_ene1.kn5\r\n'),
+              'レイアウト: models_suzukagp_ene1.ini は差分を当てた kn5 だけ名前を変える')
+        check(g('ui/suzukagp_ene1/ui_track.json') == ui.replace(b'\\" \xe9"', b'\\" \xe9 (Ene-1 back straight)"').replace(
+              b'"description": "', b'"description": "Ene-1 KV-40 version: the back straight (about 4.2-4.8 km from the '
+              b'control line) follows the height chart of the 2026 Ene-1 SUZUKA Challenge rules. Everything else is the '
+              b'same as Japan GP.<br><br>') and g('ui/suzukagp_ene1/preview.png') == b'prev',
+              'レイアウト: ui_track.json は名前と説明だけ足す (ほかのバイトはそのまま)')
+        check('Ene-1 back straight' in out, 'レイアウト: 作ったことを知らせる')
+        code, out = run(ac, '--donor', 'abarth500')
+        check(code == 0 and 'もう入っています' in out and snapshot(trk) == new, 'レイアウト: 同じ差分なら作り直さない')
+        code, out = run(ac, '--remove')
+        check(code == 0 and snapshot(trk) == before, 'レイアウト: --remove で作ったものだけ消す (もとのコースは残す)')
+        # コースの版が違う (差分を作ったときと中身が違う) なら作らない
+        with open(os.path.join(trk, 'suzukagp', 'data', 'side_l.csv'), 'ab') as f:
+            f.write(b'1,2,3,4\r\n')
+        changed = snapshot(trk)
+        code, out = run(ac, '--donor', 'abarth500')
+        check(code == 0 and snapshot(trk) == changed and '版が違う' in out, 'レイアウト: コースの版が違えば作らない')
+        with open(os.path.join(trk, 'suzukagp', 'data', 'side_l.csv'), 'wb') as f:
+            f.write(csv)
+        # --no-track なら作らない
+        code, out = run(ac, '--donor', 'abarth500', '--no-track')
+        check(code == 0 and snapshot(trk) == before, 'レイアウト: --no-track なら作らない')
+        # ほかの人が作った同じ名前のレイアウトは上書きしない
+        touch(os.path.join(trk, 'suzukagp_ene1', 'data', 'mine.ini'), 'x')
+        code, out = run(ac, '--donor', 'abarth500')
+        check(code == 0 and not os.path.exists(os.path.join(trk, 'rt_suzuka_ene1.kn5')) and '上書きしません' in out,
+              'レイアウト: ほかの人の同じ名前のレイアウトは上書きしない')
+        code, out = run(ac, '--remove')
+        check(os.path.exists(os.path.join(trk, 'suzukagp_ene1', 'data', 'mine.ini')), 'レイアウト: ほかの人のレイアウトは消さない')
+    finally:
+        EXTRA_ENV.clear()
 
 
 if __name__ == '__main__':

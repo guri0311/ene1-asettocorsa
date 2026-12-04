@@ -41,6 +41,7 @@ AC の車には 3D モデル（`.kn5`）と音（`.bank`）が要る。3D モデ
    - AC のフォルダは Steam（レジストリと Steam のライブラリ）から自動で探す。見つからないときは場所を聞かれる（Steam で Assetto Corsa を右クリック → 管理 → ローカルファイルを閲覧 で開くフォルダ）
    - 借りられる車の一覧が出るので、借りる車のフォルダ名を入れて Enter（何も入れずに Enter なら `abarth500`）
 3. 「入れました」と出たら、何かキーを押して閉じる。`assettocorsa\content\cars\ene1_kv40` ができている
+   - 一度に入るもの: 車（`model/` の 3D モデルと `content/cars/ene1_kv40` のデータ）、Python アプリ（`apps\python\ene1_kv40`）、CSP の Lua アプリ（`apps\lua\ene1_start`）、`rt_suzuka` が入っていればバックストレートを直したレイアウト `suzukagp_ene1`（[下](#鈴鹿のバックストレートを大会資料に合わせたレイアウトsuzukagp_ene1)。CM ではコースの「Japan GP (Ene-1 back straight)」）
 
 うまくいかないとき:
 
@@ -63,7 +64,7 @@ install_windows.bat -Donor abarth500
 | `-AC "フォルダ"` | AC のフォルダ（assettocorsa）を指定する |
 | `-GoalLine 数字` | ゴールラインの位置（コース上の位置 0〜1）を Lua アプリに渡す（[下](#スタートはゴールラインの上からcsp-が要る)）。付けないと `rt_suzuka`（レイアウト `suzukagp`）は 0.0525（コントロールライン） |
 | `-Track フォルダ名` | `-GoalLine` を使うコース（既定 `rt_suzuka`）。前のバージョンがこのコースに入れたものも戻す |
-| `-NoTrack` | コースのことは何もしない（ゴールラインの位置を渡さず、前のバージョンがコースに入れたものも戻さない） |
+| `-NoTrack` | コースのことは何もしない（ゴールラインの位置を渡さず、前のバージョンがコースに入れたものも戻さない。レイアウト `suzukagp_ene1` も作らない） |
 | `-ListDonors` | 借りられる車の一覧を出す |
 | `-Remove` | 入れた Ene-1 の車を消す（このスクリプトで入れた車だけ。前のバージョンの 4 輪の車 `ene1_kv40_4w` も） |
 | `-DryRun` | 何をするかだけ表示して、ファイルは変えない |
@@ -168,11 +169,15 @@ KERS のボタンを押している間だけ、電池の電流の上限を 10A �
 
 `rt_suzuka` の AI ラインの標高は、大会資料（2026 KV-40 特別規則 付則1）の標高図と 1 周で RMS 0.25m まで合う。違いが目立つのはバックストレートの 4,250〜4,650m（コントロールラインからの距離）で、AC はほぼ平ら、資料の図は +0.2〜0.4% の上り。チームの希望で（2026-12-04）、ここを資料の図に合わせたレイアウト `suzukagp_ene1`（CM での名前は「… Japan GP (Ene-1 back straight)」）を作れるようにした。
 
-- 作り方: `python3 tools/suzuka_backstraight/make_layout.py "<AC>/content/tracks/rt_suzuka" 出力フォルダ`（NumPy と SciPy が要る）。**元のファイルは読むだけで書き換えない**。出力フォルダの `rt_suzuka` の中身（`*_ene1.kn5`・`models_suzukagp_ene1.ini`・`suzukagp_ene1/`・`ui/suzukagp_ene1/`）を、AC の `rt_suzuka` に足す
-- 直すのは 4,200〜4,800m（外の 40m でなめらかに 0 にする）。下げる所は最大 0.68m、上げる所は最大 0.76m。路面（見た目と当たり判定）・縁石・壁・柵・看板・草など、AI ラインから横 70m まで（25m より外は少しずつ弱める）を動かす。AI ラインより 6m 以上低い所は動かさないので、立体交差の下の道（デグナーからヘアピンへの道）は変わらない。AI ライン・コースのふちの線も同じだけ動かす
-- 直したあとの AI ラインは、4,100〜4,900m で資料の図と RMS 0.04m（前は 0.37m）
+- 入れ方: **`install_windows.bat`（`install_car.py`）で車と一緒に入る**。`rt_suzuka` が入っていれば、入れるスクリプトが自分の PC の `rt_suzuka` と、このリポジトリの差分 `track_patch/rt_suzuka_suzukagp_ene1.bin` からレイアウトを作る（`*_ene1.kn5`・`models_suzukagp_ene1.ini`・`suzukagp_ene1/`・`ui/suzukagp_ene1/`・`*_ene1.vao-patch`）。**元のファイルは読むだけで書き換えない**。差分に入っているのは「どのファイルのどの点の高さを何 m 動かすか」と、元のファイルの SHA-256 だけ（コースの形そのものは入れない。コースは Reboot Team のもので、配ってはいけないので）
+  - `rt_suzuka` がないとき・版が違う（ファイルが差分を作ったときと違う）ときは、レイアウトは作らず「注意」と出す（車はふつうに入る）
+  - 同じ差分で作ったものがもうあれば、作り直さない。差分が変われば作り直す。`-NoTrack` / `--no-track` なら作らない。`-Remove` / `--remove` で消す（このスクリプトで作ったレイアウトだけ。印は `suzukagp_ene1/ene1_layout.ini`。CM での名前に「(Ene-1 back straight)」が入っているもの、つまり 2026-12-04 の zip で入れたものも、このスクリプトのものとみなして作り直す）
+- 差分の作り方: `python3 tools/suzuka_backstraight/make_layout.py "<AC>/content/tracks/rt_suzuka"`（NumPy と SciPy が要る）。`track_patch/rt_suzuka_suzukagp_ene1.bin` を書き直す
+- 直すのは 4,200〜4,800m（外の 40m でなめらかに 0 にする）。下げる所は最大 0.67m、上げる所は最大 0.73m。路面（見た目と当たり判定）・縁石・壁・柵・看板・草など、AI ラインから横 70m まで（25m より外は少しずつ弱める）を動かす。AI ラインより 6m 以上低い所は動かさないので、立体交差の下の道（デグナーからヘアピンへの道）は変わらない。AI ライン・コースのふちの線も同じだけ動かす
+- 直したあとの AI ラインは、4,100〜4,900m で資料の図と RMS 0.05m（前は 0.37m）
+- **跳ねないように**（2026-12-04）: 最初の版（12-04 の zip）は、路面の点ごとに「いちばん近い AI ラインの点」（1.6m おき）の直す量を使ったので、路面に 1.6m おきの小さな段（最大 8mm）ができ、車がひどく跳ねた（チームが AC で確かめた）。いまは点を AI ラインの線分に投げた距離で直す量を続けて引き、直す量そのものもなめらかにした（幅 15m のガウス）。直したことで足した凸凹（当たり判定の路面の高さの 2 階差、0.25m おき）は RMS 0.00002m で、もとの路面の凸凹（0.00016m）の 8 分の 1（前の版は 0.00059m）。5m より短い波の高さは最大 0.9mm（前の版は 7.8mm）
 - 気をつけること: 直す量は、資料の図を読み取った値と AC の差なので、図の読み取りの誤差（±0.3m くらい）も入る。この区間は、図の線が格子線と重なっていて読み取りにくい所（鈴鹿シミュの `digitize_elevation.py` の説明）で、AC のもとのコース（レーザースキャンの ACC の鈴鹿から作ったと思われる）の方が本物に近い可能性もある。どちらでも上る高さの合計は同じで、タイムや電池の量への影響は小さい
-- CSP の陰の付け方のファイル（`rt_suzuka.vao-patch`）は `rt_suzuka.kn5` 用。新しい `rt_suzuka_ene1.kn5` にも使うには、`rt_suzuka.vao-patch` を `rt_suzuka_ene1.vao-patch` という名前でコピーする（点の数は同じ）
+- CSP の陰の付け方のファイル（`rt_suzuka.vao-patch` など）は、点の数が同じなので `*_ene1.vao-patch` という名前でコピーして使う
 - ゴールラインの決まった値（0.0525）は、`suzukagp_ene1` でも同じ（Lua アプリと Python アプリ）
 
 ### スクリプトを使わずに手で入れる場合
@@ -502,7 +507,8 @@ install_windows.bat           Windows で install_car.ps1 を動かす (ダブ�
 tools/test_install.py         入れるスクリプト (Python 版・PowerShell 版) を作りものの AC のフォルダで確かめる
 tools/test_app.py             Python アプリを作りものの ac・acsys で確かめる
 tools/test_lua_app.py         Lua アプリを作りものの CSP で確かめる (Lua が要る)
-tools/suzuka_backstraight/    rt_suzuka に、バックストレートを大会資料の標高図に合わせたレイアウト suzukagp_ene1 を作る (元のファイルは書き換えない)
+tools/suzuka_backstraight/    rt_suzuka のバックストレートを大会資料の標高図に合わせる差分を作る (make_layout.py。元のファイルは読むだけ)
+track_patch/                  その差分 (動かす量と元のファイルの SHA-256 だけ)。入れるスクリプトが、自分の rt_suzuka からレイアウト suzukagp_ene1 を作る
 .github/workflows/check.yml   push と PR のたびに上の確認を回す
 ```
 
@@ -534,7 +540,7 @@ python3 tools/test_lua_app.py
 - `check_car.py`: 要るファイルがあるか、ini と lut の書き方、値（重さ・タイヤの荷重・重心の高さ・ばね・サスペンションの点・ハンドル・ブレーキ・CdA・Crr・ギア比・モーターのトルク・ERS・規則の寸法など）、3D モデル（kn5）とタイヤの位置・カメラの位置が合うか、AC と同じ式で鈴鹿を走らせて鈴鹿シミュと合うか（48V のギアがあるときは 1 周のタイムが 2% 以内、24V だけなら 1% 以内）、3 輪の転びやすさ
 - `test_app.py`: Python アプリが AC の Python 3.3 で読める書き方か、表の引き方（アクセルが少しのとき・スプロケットを変えたとき・ERS。ニュートラルと高い回転数では ERS にしないか、`ERSCurrentKJ` があればそれを使うか）、やり直しで mAh を 0 にして新しいログにするか、ゴールラインの手前から走り出してラインを越えてもやり直しにしないか、ゴールラインからゴールラインまでの周（goal lap）を数えて時間と mAh を出すか（車を移したとき・止まっているとき・後ろに進んだとき・AC の計測ラインでは数えないか）、一時停止のあとの長いフレームで mAh が跳ね上がらないか、ログの行の数がずれないか
 - `test_lua_app.py`: Lua アプリが、セッションの始まりとピットに戻ったときに Ene-1 のときだけ車を移すか、メニューの間は待つか、コースとレイアウトごとのゴールラインの位置、`goal_line.ini`（`--goal-line` なしで入れ直したら決まった値に戻るか）、AI のラインがおかしいときに移さないか、エラーのあとももう一度試すか、ウィンドウのボタンと字が `manifest.ini` の大きさに入るか（字の幅からの見積もり）（LuaJIT か Lua 5.1 が要る。Ubuntu なら `sudo apt-get install luajit`）
-- `test_install.py`: 入れるスクリプトが 3D モデル・ドライバー・音・スキン（`--skin-from-donor`）を正しく借りるか、借りた車のファイルを変えないか、ほかの人の車を上書きしないか。`--installer powershell`（Windows PowerShell 5.1）、`--installer pwsh`（PowerShell 7）を付けると、PowerShell 版（`install_car.ps1`）を同じように確かめる
+- `test_install.py`: 入れるスクリプトが 3D モデル・ドライバー・音・スキン（`--skin-from-donor`）を正しく借りるか、借りた車のファイルを変えないか、ほかの人の車を上書きしないか。作りもののコースと差分で、レイアウト `suzukagp_ene1` を作れるか（元のファイルを変えない・改行の形を変えない・版が違えば作らない・ほかの人のレイアウトを上書きしない・`--remove` で消す）。`--installer powershell`（Windows PowerShell 5.1）、`--installer pwsh`（PowerShell 7）を付けると、PowerShell 版（`install_car.ps1`）を同じように確かめる
 - CI では、可変界磁をギアにした車（`build_car.py --set fieldGears=1`）も作って `check_car.py --set fieldGears=1 --quick` を通す
 - Windows（GitHub の Windows のマシン）でも、上の 3 つと `test_app.py`、PowerShell 版（5.1 と 7）、`install_windows.bat` から動くかを確かめる
 

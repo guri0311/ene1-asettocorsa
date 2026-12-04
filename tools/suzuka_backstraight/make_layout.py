@@ -1,140 +1,189 @@
 #!/usr/bin/env python3
-"""rt_suzuka (Reboot Team の鈴鹿) に、バックストレートの勾配を大会資料の標高図に合わせたレイアウト suzukagp_ene1 を作る。
+"""rt_suzuka (Reboot Team の鈴鹿) のバックストレートを大会資料の標高図に合わせる「差分」(track_patch/) を作る。
 
-  python3 tools/suzuka_backstraight/make_layout.py "C:/.../content/tracks/rt_suzuka" 出力フォルダ
+  python3 tools/suzuka_backstraight/make_layout.py "<AC>/content/tracks/rt_suzuka"
 
-- 元のファイルは読むだけで、何も書き換えない。出力フォルダに、新しいファイルだけ (rt_suzuka_ene1.kn5 などの
-  *_ene1.kn5、models_suzukagp_ene1.ini、suzukagp_ene1/、ui/suzukagp_ene1/) を書く。それを rt_suzuka に足すと、
-  CM でレイアウト「Japan GP (Ene-1 back straight)」が選べる
+- コースのファイルは読むだけ。書くのは track_patch/rt_suzuka_suzukagp_ene1.bin だけで、中身は「どのファイルの
+  どの点の高さを何 m 動かすか」(動かす量だけ。コースの形そのものは入れない。コースは配ってはいけないので)。
+  install_car.py / install_car.ps1 が、この差分と自分の PC の rt_suzuka から、レイアウト suzukagp_ene1 を作る
 - 直す量 (CORR): 鈴鹿シミュ (ene1 の suzuka-sim.js) の ELEVATION_RAW (大会資料の標高図の読み取り) と、suzukagp の
   AI ラインの標高の差。距離はシミュの距離 (コントロールラインから)。4,200〜4,800m で全部、外の 40m でなめらかに 0 に
-  する (35m の平均)。AC のスプライン 0 はシミュの 5,501.5m (AI ラインの標高を図に重ねて決めた。RMS 0.25m)
-- 動かすのは、各点にいちばん近い AI ラインの点 (高さの差を 3 倍に数える) の直す量 x 横の重み (AI ラインから 25m まで 1、
-  70m で 0) x 縦の重み (AI ラインより 3m 下まで 1、6m 下で 0。立体交差の下の道は動かさない)。路面の 3D モデル
-  (見た目と当たり判定)、壁・柵・看板など、AI ライン (fast_lane.ai・ideal_line.ai)、コースのふちの線 (side_l/r.csv)
+  する。AC のスプライン 0 はシミュの 5,501.5m (AI ラインの標高を図に重ねて決めた。RMS 0.25m)
+- 各点を動かす量 = 直す量 (AI ラインに点を投げた位置の距離で、なめらかに引く) x 横の重み (AI ラインから 25m まで 1、
+  70m で 0) x 縦の重み (AI ラインより 3m 下まで 1、6m 下で 0。立体交差の下の道は動かさない)。
+  前の版は「いちばん近い AI ラインの点」(1.6m おき) の値を使ったので、路面に 1.6m おきの小さな段 (最大 8mm) ができ、
+  車が跳ねた (2026-12-04 にチームが確かめた)。いまは AI ラインの線分に投げて、続いた値にする
 - 要るもの: Python 3、NumPy、SciPy
 """
-import sys, os, struct, json, shutil
+import hashlib
+import os
+import struct
+import sys
+
 import numpy as np
 from scipy.spatial import cKDTree
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kn5
 
-# 直す量 [m] (シミュの距離 [m] ごと)。make したときの値をそのまま持つ (ene1 リポジトリがなくても動くように)
-CORR_G = [4100.0, 4105.0, 4110.0, 4115.0, 4120.0, 4125.0, 4130.0, 4135.0, 4140.0, 4145.0, 4150.0, 4155.0, 4160.0, 4165.0, 4170.0, 4175.0, 4180.0, 4185.0, 4190.0, 4195.0, 4200.0, 4205.0, 4210.0, 4215.0, 4220.0, 4225.0, 4230.0, 4235.0, 4240.0, 4245.0, 4250.0, 4255.0, 4260.0, 4265.0, 4270.0, 4275.0, 4280.0, 4285.0, 4290.0, 4295.0, 4300.0, 4305.0, 4310.0, 4315.0, 4320.0, 4325.0, 4330.0, 4335.0, 4340.0, 4345.0, 4350.0, 4355.0, 4360.0, 4365.0, 4370.0, 4375.0, 4380.0, 4385.0, 4390.0, 4395.0, 4400.0, 4405.0, 4410.0, 4415.0, 4420.0, 4425.0, 4430.0, 4435.0, 4440.0, 4445.0, 4450.0, 4455.0, 4460.0, 4465.0, 4470.0, 4475.0, 4480.0, 4485.0, 4490.0, 4495.0, 4500.0, 4505.0, 4510.0, 4515.0, 4520.0, 4525.0, 4530.0, 4535.0, 4540.0, 4545.0, 4550.0, 4555.0, 4560.0, 4565.0, 4570.0, 4575.0, 4580.0, 4585.0, 4590.0, 4595.0, 4600.0, 4605.0, 4610.0, 4615.0, 4620.0, 4625.0, 4630.0, 4635.0, 4640.0, 4645.0, 4650.0, 4655.0, 4660.0, 4665.0, 4670.0, 4675.0, 4680.0, 4685.0, 4690.0, 4695.0, 4700.0, 4705.0, 4710.0, 4715.0, 4720.0, 4725.0, 4730.0, 4735.0, 4740.0, 4745.0, 4750.0, 4755.0, 4760.0, 4765.0, 4770.0, 4775.0, 4780.0, 4785.0, 4790.0, 4795.0, 4800.0, 4805.0, 4810.0, 4815.0, 4820.0, 4825.0, 4830.0, 4835.0, 4840.0, 4845.0, 4850.0, 4855.0, 4860.0, 4865.0, 4870.0, 4875.0, 4880.0, 4885.0, 4890.0, 4895.0, 4900.0]
-CORR = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.0, -0.0, -0.0011, -0.0062, -0.0171, -0.0333, -0.0508, -0.0733, -0.1033, -0.1367, -0.1727, -0.2154, -0.2654, -0.326, -0.386, -0.4406, -0.4864, -0.5294, -0.5691, -0.604, -0.6307, -0.6497, -0.664, -0.6779, -0.6825, -0.6791, -0.6708, -0.6617, -0.6498, -0.6342, -0.6167, -0.5995, -0.5837, -0.5679, -0.5519, -0.5376, -0.5239, -0.5078, -0.4914, -0.4735, -0.4547, -0.4343, -0.4118, -0.3877, -0.3638, -0.3397, -0.3164, -0.2945, -0.2736, -0.2551, -0.2396, -0.2272, -0.2172, -0.2086, -0.2008, -0.1936, -0.1847, -0.174, -0.1617, -0.1466, -0.1293, -0.111, -0.0909, -0.0685, -0.0448, -0.02, 0.0042, 0.0263, 0.0486, 0.0694, 0.087, 0.103, 0.1175, 0.1311, 0.1456, 0.1598, 0.1734, 0.1866, 0.198, 0.2079, 0.215, 0.2216, 0.2267, 0.2328, 0.2388, 0.2458, 0.2537, 0.2642, 0.2741, 0.2848, 0.295, 0.3086, 0.3229, 0.3377, 0.3514, 0.3665, 0.3828, 0.4003, 0.4161, 0.432, 0.4508, 0.4741, 0.5007, 0.5311, 0.5661, 0.6062, 0.6524, 0.6938, 0.726, 0.7485, 0.7586, 0.756, 0.7401, 0.7073, 0.6653, 0.6196, 0.5696, 0.5195, 0.4684, 0.4168, 0.3675, 0.3193, 0.2707, 0.2235, 0.1739, 0.123, 0.0696, 0.0207, -0.0218, -0.0589, -0.0884, -0.1007, -0.0948, -0.0739, -0.048, -0.0236, -0.0062, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, -0.0, 0.0, 0.0, 0.0]
-LAYOUT = 'suzukagp_ene1'
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import kn5  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(HERE))
+OUT = os.path.join(ROOT, 'track_patch', 'rt_suzuka_suzukagp_ene1.bin')
+MAGIC = b'ENE1TRK1'
 K = 5501.5          # AC のスプライン 0 = シミュの距離 5,501.5m
 LAP = 5807.0
 LAT_FULL, LAT_ZERO = 25.0, 70.0     # m: 横の重み
 DY_FULL, DY_ZERO = -3.0, -6.0       # m: 縦の重み (AI ラインより下)
+A, B, TAPER = 4200.0, 4800.0, 40.0  # m (シミュの距離): 全部直す区間と、外でなめらかに 0 にする長さ
+SMOOTH = 15.0                       # m: 直す量をなめらかにするガウスの幅 (σ)
+
+# 大会資料の標高図の読み取り (ene1 の tools/suzuka_sim/suzuka-sim.js の ELEVATION_RAW の 3,900〜5,100m。[距離 m, 標高 m])
+CHART = [[3900, 46.1], [3950, 44.6], [4000, 44.5], [4050, 45.3], [4100, 46.5], [4150, 47.7], [4200, 48.8], [4250, 49.2],
+         [4300, 49.4], [4350, 49.5], [4400, 49.7], [4450, 49.8], [4500, 50.0], [4550, 50.1], [4600, 50.2], [4650, 50.4],
+         [4700, 50.6], [4750, 50.7], [4800, 50.9], [4850, 51.6], [4900, 52.4], [4950, 53.0], [5000, 53.0], [5050, 53.8],
+         [5100, 54.0]]
+OFFSET = 57.0815    # m: 図の標高 = AC の高さ + OFFSET (1 周で重ねたときの平均)
+
+KN5 = ['rt_suzuka.kn5', 'suzuka_acobjects.kn5', 'suzuka_collision.kn5', 'suzuka_crowds.kn5', 'suzuka_raceday.kn5',
+       'suzuka_groove.kn5']
+AI = ['suzukagp/ai/fast_lane.ai', 'suzukagp/data/ideal_line.ai']
+CSV = ['suzukagp/data/side_l.csv', 'suzukagp/data/side_r.csv']
+
 
 def read_ai(path):
     d = open(path, 'rb').read()
     n = struct.unpack_from('<i', d, 4)[0]
-    P = np.array([struct.unpack_from('<3f', d, 16 + i * 20) for i in range(n)])
-    return d, n, P
+    P = np.array([struct.unpack_from('<3f', d, 16 + i * 20) for i in range(n)], dtype=np.float64)
+    return n, P
 
-SRC = sys.argv[1] if len(sys.argv) > 1 else '.'
-OUT_BASE = sys.argv[2] if len(sys.argv) > 2 else 'out'
-OUT = os.path.join(OUT_BASE, 'rt_suzuka')
-KN5_MAIN = os.path.join(SRC, 'rt_suzuka.kn5')
-fd, n, P = read_ai(SRC + '/suzukagp/ai/fast_lane.ai')
-s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); L = s[-1]
-dsim = (s / L * LAP + K) % LAP
-cAI = np.interp(dsim, CORR_G, CORR, left=0, right=0)
-tree = cKDTree(np.column_stack([P[:, 0], P[:, 2], 3 * P[:, 1]]))
 
-def delta_for(xyz):
-    """dy for world points (N,3)"""
-    q = np.column_stack([xyz[:, 0], xyz[:, 2], 3 * xyz[:, 1]])
-    # quick reject far from the corrected stretch
-    dist, idx = tree.query(q)
-    c = cAI[idx]
-    lat = np.hypot(xyz[:, 0] - P[idx, 0], xyz[:, 2] - P[idx, 2])
-    wl = np.clip((LAT_ZERO - lat) / (LAT_ZERO - LAT_FULL), 0, 1)
-    dy = xyz[:, 1] - P[idx, 1]
-    wv = np.clip((dy - DY_ZERO) / (DY_FULL - DY_ZERO), 0, 1)
-    return c * wl * wv
+class Corrector(object):
+    def __init__(self, track):
+        n, P = read_ai(os.path.join(track, 'suzukagp', 'ai', 'fast_lane.ai'))
+        self.P = P
+        s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+        self.s, self.L = s, s[-1]
+        # 直す量: 図 - AC を 1m おきに出し、ガウスでなめらかにして、区間の外で 0 にする
+        dsim = (s / self.L * LAP + K) % LAP
+        o = np.argsort(dsim)
+        g = np.arange(3900.0, 5101.0, 1.0)
+        ch = np.array(CHART)
+        diff = np.interp(g, ch[:, 0], ch[:, 1]) - (np.interp(g, dsim[o], P[o, 1]) + OFFSET)
+        r = int(4 * SMOOTH)
+        ker = np.exp(-0.5 * (np.arange(-r, r + 1) / SMOOTH) ** 2); ker /= ker.sum()
+        sm = np.convolve(np.pad(diff, r, mode='edge'), ker, mode='valid')
+        w = np.ones_like(g)
+        lo, hi = g < A, g > B
+        w[lo] = 0.5 * (1 + np.cos(np.pi * np.clip((A - g[lo]) / TAPER, 0, 1)))
+        w[hi] = 0.5 * (1 + np.cos(np.pi * np.clip((g[hi] - B) / TAPER, 0, 1)))
+        self.g, self.corr = g, sm * w
+        self.tree = cKDTree(np.column_stack([P[:, 0], P[:, 2], 3 * P[:, 1]]))
+        sel = np.abs(np.interp(dsim, g, self.corr, left=0, right=0)) > 1e-6
+        self.lo = P[sel].min(axis=0) - LAT_ZERO - 5
+        self.hi = P[sel].max(axis=0) + LAT_ZERO + 5
 
-# bounding box of the corrected stretch (+ margin) to skip far meshes fast
-sel = abs(cAI) > 1e-6
-bb_lo = P[sel].min(axis=0) - LAT_ZERO - 5; bb_hi = P[sel].max(axis=0) + LAT_ZERO + 5
+    def dy(self, xyz):
+        """world points (N,3) -> dy (N,)"""
+        out = np.zeros(len(xyz))
+        inb = np.all((xyz >= self.lo) & (xyz <= self.hi), axis=1)
+        if not inb.any():
+            return out
+        q = xyz[inb]
+        _, idx = self.tree.query(np.column_stack([q[:, 0], q[:, 2], 3 * q[:, 1]]))
+        P, n = self.P, len(self.P)
+        best_d = np.full(len(q), np.inf); best_s = np.zeros(len(q)); best_y = np.zeros(len(q))
+        for a_off in (-1, 0):                       # 線分 (i-1, i) と (i, i+1)
+            i0 = (idx + a_off) % n; i1 = (i0 + 1) % n
+            a = P[i0][:, [0, 2]]; b = P[i1][:, [0, 2]]
+            ab = b - a; t = np.clip(((q[:, [0, 2]] - a) * ab).sum(1) / np.maximum((ab ** 2).sum(1), 1e-12), 0, 1)
+            pr = a + ab * t[:, None]
+            dd = np.hypot(*(q[:, [0, 2]] - pr).T)
+            seg = np.where(i1 > i0, self.s[i1] - self.s[i0], self.L - self.s[i0])
+            sv = self.s[i0] + t * seg
+            yv = P[i0, 1] + t * (P[i1, 1] - P[i0, 1])
+            m = dd < best_d
+            best_d[m], best_s[m], best_y[m] = dd[m], sv[m], yv[m]
+        dsim = (best_s / self.L * LAP + K) % LAP
+        c = np.interp(dsim, self.g, self.corr, left=0, right=0)
+        wl = np.clip((LAT_ZERO - best_d) / (LAT_ZERO - LAT_FULL), 0, 1)
+        wv = np.clip((q[:, 1] - best_y - DY_ZERO) / (DY_FULL - DY_ZERO), 0, 1)
+        out[inb] = c * wl * wv
+        return out
 
-def process_kn5(path, outpath):
-    b = bytearray(open(path, 'rb').read())
+
+def kn5_entries(path, cor):
+    b = open(path, 'rb').read()
     ver, meshes, end = kn5.parse(b)
-    assert end == len(b)
-    nmesh = nvert = 0; maxd = 0.0
+    assert end == len(b), path
+    offs, dys = [], []
     for m in meshes:
-        a = np.frombuffer(b, dtype=np.float32, count=m['nv'] * m['stride'] // 4, offset=m['off']).reshape(m['nv'], m['stride'] // 4)
         M = m['M']
-        loc = a[:, :3].astype(np.float64)
+        loc = kn5.positions(b, m).astype(np.float64)
         world = loc @ M[:3, :3] + M[3, :3]
-        inbb = np.all((world >= bb_lo) & (world <= bb_hi), axis=1)
-        if not inbb.any():
+        dyw = cor.dy(world)
+        ch = np.where(np.abs(dyw) > 1e-5)[0]
+        if not len(ch):
             continue
-        dyw = np.zeros(len(world)); dyw[inbb] = delta_for(world[inbb])
-        ch = abs(dyw) > 1e-5
-        if not ch.any():
-            continue
-        dworld = np.zeros((len(world), 3)); dworld[:, 1] = dyw
-        dloc = dworld @ np.linalg.inv(M[:3, :3])
-        new = (loc + dloc).astype(np.float32)
-        a2 = a.copy(); a2[:, :3] = new
-        b[m['off']:m['off'] + a2.nbytes] = a2.tobytes()
-        nmesh += 1; nvert += int(ch.sum()); maxd = max(maxd, float(abs(dyw).max()))
-    if nmesh:
-        open(outpath, 'wb').write(b)
-    print(os.path.basename(path), 'meshes changed', nmesh, 'vertices', nvert, 'max dy', round(maxd, 3))
-    return nmesh > 0
+        # 世界の上向きの dy を、メッシュの座標に直す (ほとんどのメッシュは回していないので y だけ)
+        dl = np.zeros((len(ch), 3)); dl[:, 1] = dyw[ch]
+        dl = dl @ np.linalg.inv(M[:3, :3])
+        for k in range(3):
+            nz = np.abs(dl[:, k]) > 1e-9
+            offs.append(m['off'] + ch[nz] * m['stride'] + 4 * k)
+            dys.append(dl[nz, k])
+    if not offs:
+        return None
+    return np.concatenate(offs).astype(np.uint32), np.concatenate(dys).astype(np.float32)
 
-def process_ai(path, outpath):
-    d, n, Q = read_ai(path)
-    d = bytearray(d)
-    dy = delta_for(Q)
-    for i in np.where(abs(dy) > 1e-6)[0]:
-        struct.pack_into('<f', d, 16 + i * 20 + 4, float(Q[i, 1] + dy[i]))
-    open(outpath, 'wb').write(d)
-    print(os.path.basename(path), 'points changed', int((abs(dy) > 1e-6).sum()), 'max', round(float(abs(dy).max()), 3))
 
-def process_csv(path, outpath):
-    rows = [l.rstrip('\r\n') for l in open(path) if l.strip()]
-    arr = np.array([[float(x) for x in r.split(',')[:3]] for r in rows])
-    dy = delta_for(arr)
-    out = []
-    for r, v in zip(rows, dy):
-        f = r.split(',')
-        if abs(v) > 1e-6:
-            f[1] = '%.4f' % (float(f[1]) + v)
-        out.append(','.join(f))
-    open(outpath, 'w', newline='\n').write('\n'.join(out) + '\n')
-    print(os.path.basename(path), 'points changed', int((abs(dy) > 1e-6).sum()))
+def ai_entries(path, cor):
+    n, P = read_ai(path)
+    dy = cor.dy(P)
+    ch = np.where(np.abs(dy) > 1e-6)[0]
+    return (16 + ch * 20 + 4).astype(np.uint32), dy[ch].astype(np.float32)
+
+
+def csv_entries(path, cor):
+    lines = open(path, 'rb').read().split(b'\n')
+    idx, pts = [], []
+    for i, l in enumerate(lines):
+        f = l.split(b',')
+        if len(f) >= 3:
+            idx.append(i); pts.append([float(f[0]), float(f[1]), float(f[2])])
+    dy = cor.dy(np.array(pts))
+    q = np.round(dy * 10000).astype(np.int64)
+    ch = np.where(q != 0)[0]
+    return np.array(idx)[ch].astype(np.uint32), q[ch].astype(np.int32)
+
+
+def main():
+    track = sys.argv[1] if len(sys.argv) > 1 else '.'
+    cor = Corrector(track)
+    print('直す量: 最小 %.3f m、最大 %.3f m' % (cor.corr.min(), cor.corr.max()))
+    files = []
+    for f in KN5:
+        e = kn5_entries(os.path.join(track, f), cor)
+        if e is not None:
+            files.append((0, f, f.replace('.kn5', '_ene1.kn5'), e))
+    for f in AI:
+        files.append((0, f, f.replace('suzukagp/', 'suzukagp_ene1/'), ai_entries(os.path.join(track, f), cor)))
+    for f in CSV:
+        files.append((1, f, f.replace('suzukagp/', 'suzukagp_ene1/'), csv_entries(os.path.join(track, f), cor)))
+    out = bytearray(MAGIC)
+    out += struct.pack('<i', len(files))
+    for kind, src, dst, (offs, vals) in files:
+        sha = hashlib.sha256(open(os.path.join(track, src), 'rb').read()).digest()
+        out += struct.pack('<i', kind)
+        for s in (src, dst):
+            bs = s.encode('utf-8'); out += struct.pack('<i', len(bs)) + bs
+        out += sha + struct.pack('<i', len(offs)) + offs.astype('<u4').tobytes()
+        out += vals.astype('<f4' if kind == 0 else '<i4').tobytes()
+        print('%-32s -> %-36s %7d 点  最大 %.3f m' % (src, dst, len(offs),
+              float(np.abs(vals).max()) / (1 if kind == 0 else 10000)))
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    open(OUT, 'wb').write(bytes(out))
+    print('書いた: %s (%d バイト)' % (OUT, len(out)))
+
 
 if __name__ == '__main__':
-    if os.path.exists(OUT): shutil.rmtree(OUT)
-    os.makedirs(OUT)
-    changed = {}
-    for name, p in [('rt_suzuka.kn5', KN5_MAIN)] + [(f, SRC + '/' + f) for f in
-                    ['suzuka_acobjects.kn5', 'suzuka_collision.kn5', 'suzuka_crowds.kn5', 'suzuka_raceday.kn5', 'suzuka_groove.kn5']]:
-        newname = name.replace('.kn5', '_ene1.kn5')
-        changed[name] = newname if process_kn5(p, OUT + '/' + newname) else None
-    t = open(SRC + '/models_suzukagp.ini').read()
-    for a, b in changed.items():
-        if b:
-            t = t.replace('FILE=' + a + '\n', 'FILE=' + b + '\n')
-    open(OUT + '/models_suzukagp_ene1.ini', 'w', newline='').write(t)
-    u = OUT + '/ui/' + LAYOUT
-    shutil.copytree(SRC + '/ui/suzukagp', u)
-    j = json.load(open(u + '/ui_track.json', encoding='utf-8'))
-    j['name'] = j['name'] + ' (Ene-1 back straight)'
-    j['description'] = ('Ene-1 KV-40 version: the back straight (about 4.2-4.8 km from the control line) follows the height chart of the '
-                        '2026 Ene-1 SUZUKA Challenge rules. Everything else is the same as Japan GP.<br><br>' + j['description'])
-    j['version'] = str(j.get('version', '')) + '-ene1'
-    json.dump(j, open(u + '/ui_track.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
-    lay = OUT + '/' + LAYOUT
-    shutil.copytree(SRC + '/suzukagp', lay)
-    for f in ['ai/fast_lane.ai', 'data/ideal_line.ai', 'ai/pit_lane.ai', 'ai/pit_lane_with_grid.ai']:
-        process_ai(SRC + '/suzukagp/' + f, lay + '/' + f)
-    for f in ['data/side_l.csv', 'data/side_r.csv']:
-        process_csv(SRC + '/suzukagp/' + f, lay + '/' + f)
+    main()

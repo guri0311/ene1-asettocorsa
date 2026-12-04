@@ -15,6 +15,8 @@
     (-GoalLine の値は Lua アプリのフォルダの goal_line.ini で渡す)
   - 前のバージョンが鈴鹿のコース (-Track) に入れたもの (コースのスクリプト・surfaces.ini の書き換え) は、
     入れ直すか -Remove で戻す (-NoTrack なら戻さない)
+  - 鈴鹿 (rt_suzuka) があれば、バックストレートを大会資料の標高図に合わせたレイアウト suzukagp_ene1 を、
+    差分 (track_patch\rt_suzuka_suzukagp_ene1.bin) から作る。もとのファイルは変えない (-NoTrack なら作らない)
 
   Windows PowerShell 5.1 で動くように書く (三項演算子・?? などは使わない)。
   日本語を含むので、このファイルは UTF-8 (BOM 付き) で保存する。
@@ -83,6 +85,19 @@ $LuaAppSrc = Join-Path (Join-Path (Join-Path $Root 'apps') 'lua') 'ene1_start'
 $LuaAppMark = 'Ene-1 KV-40: start on the goal line'
 # -GoalLine の値を Lua アプリに渡すファイル (アプリのフォルダに書く)
 $GoalLineIni = 'goal_line.ini'
+# 鈴鹿 (rt_suzuka) のバックストレートを大会資料の標高図に合わせたレイアウト suzukagp_ene1 を作る差分
+# (tools/suzuka_backstraight/make_layout.py で作る。動かす量だけで、コースの形は入っていない)。
+# 自分の PC の rt_suzuka を読んで、新しいファイル (*_ene1.kn5・models_suzukagp_ene1.ini・suzukagp_ene1\・
+# ui\suzukagp_ene1\) を足す。もとのファイルは変えない。ENE1_TRACK_PATCH で別の差分を使える (テスト用)
+$TrackPatch = $env:ENE1_TRACK_PATCH
+if (-not $TrackPatch) { $TrackPatch = Join-Path (Join-Path $Root 'track_patch') 'rt_suzuka_suzukagp_ene1.bin' }
+$LayoutTrack = 'rt_suzuka'
+$LayoutSrc = 'suzukagp'
+$Layout = 'suzukagp_ene1'
+$LayoutMarkFile = 'ene1_layout.ini'
+$LayoutMark = 'Ene-1 KV-40: back straight following the race rules, made by tools/install_car.py'
+$LayoutNameSuffix = ' (Ene-1 back straight)'
+$LayoutDesc = 'Ene-1 KV-40 version: the back straight (about 4.2-4.8 km from the control line) follows the height chart of the 2026 Ene-1 SUZUKA Challenge rules. Everything else is the same as Japan GP.<br><br>'
 # ドライバーのない車から借りるとき、ドライバー (driver_base_pos.knh と animations) を借りる車 (AC に最初から入っている)
 $DriverFallback = 'abarth500'
 $script:Done = New-Object System.Collections.Generic.List[string]
@@ -329,6 +344,190 @@ function Remove-Track([string]$AcDir, [string]$TrackId) {
     if ($touched -and (-not $DryRun) -and (Test-Path -LiteralPath $ext -PathType Container) -and
         @(Get-ChildItem -LiteralPath $ext -Force).Count -eq 0) {
         Remove-Item -LiteralPath $ext -Force    # 前のバージョンが入れたときに作った空のフォルダ
+    }
+}
+
+function Get-Sha256Hex([byte[]]$Data) {
+    $h = [System.Security.Cryptography.SHA256]::Create()
+    try { $b = $h.ComputeHash($Data) } finally { $h.Dispose() }
+    return (($b | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+function Read-TrackPatch([string]$Path) {
+    # 差分のファイル (track_patch\*.bin) を読む。Kind 0 = バイナリの float32 に足す (Pos はバイト)、
+    # Kind 1 = csv の 2 列目 (高さ) に 0.0001m 単位で足す (Pos は行)
+    $data = [System.IO.File]::ReadAllBytes($Path)
+    if ([System.Text.Encoding]::ASCII.GetString($data, 0, 8) -ne 'ENE1TRK1') { throw "差分のファイルではありません: $Path" }
+    $p = 8
+    $n = [System.BitConverter]::ToInt32($data, $p); $p += 4
+    $out = New-Object System.Collections.Generic.List[object]
+    for ($k = 0; $k -lt $n; $k++) {
+        $kind = [System.BitConverter]::ToInt32($data, $p); $p += 4
+        $names = @()
+        for ($j = 0; $j -lt 2; $j++) {
+            $ln = [System.BitConverter]::ToInt32($data, $p); $p += 4
+            $names += [System.Text.Encoding]::UTF8.GetString($data, $p, $ln); $p += $ln
+        }
+        $sha = (($data[$p..($p + 31)] | ForEach-Object { $_.ToString('x2') }) -join ''); $p += 32
+        $cnt = [System.BitConverter]::ToInt32($data, $p); $p += 4
+        $pos = New-Object 'uint32[]' $cnt
+        [System.Buffer]::BlockCopy($data, $p, $pos, 0, 4 * $cnt); $p += 4 * $cnt
+        if ($kind -eq 0) { $val = New-Object 'single[]' $cnt } else { $val = New-Object 'int32[]' $cnt }
+        [System.Buffer]::BlockCopy($data, $p, $val, 0, 4 * $cnt); $p += 4 * $cnt
+        $out.Add([pscustomobject]@{ Kind = $kind; Src = $names[0]; Dst = $names[1]; Sha = $sha; Pos = $pos; Val = $val })
+    }
+    return ,$out
+}
+
+function Add-Fixed4([string]$S, [int]$Q) {
+    # '-18.4391' のような小数 4 けたの数に $Q x 0.0001 を足す (整数で計算して、どこでも同じ字にする)
+    $neg = $S.StartsWith('-')
+    $parts = $S.TrimStart('-').Split('.')
+    $v = [long]$parts[0] * 10000 + [long](($parts[1] + '0000').Substring(0, 4))
+    if ($neg) { $v = -$v }
+    $v += $Q
+    $a = [math]::Abs($v)
+    $sign = ''
+    if ($v -lt 0) { $sign = '-' }
+    $frac = $a % 10000
+    $whole = ($a - $frac) / 10000
+    return [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0}{1}.{2:D4}', $sign, [long]$whole, [long]$frac)
+}
+
+function Apply-TrackPatch([byte[]]$Data, $Entry) {
+    # 差分を当てたバイト列
+    $pos = $Entry.Pos
+    $val = $Entry.Val
+    if ($Entry.Kind -eq 0) {
+        $out = [byte[]]$Data.Clone()
+        for ($i = 0; $i -lt $pos.Length; $i++) {
+            $o = [int]$pos[$i]
+            # float32 + float32 を倍精度で足して float32 に丸める (Python 版と同じ)
+            $x = [single]([double][System.BitConverter]::ToSingle($out, $o) + [double]$val[$i])
+            [System.Array]::Copy([System.BitConverter]::GetBytes($x), 0, $out, $o, 4)
+        }
+        return ,$out
+    }
+    $lines = $Latin1.GetString($Data).Split([char]10)
+    for ($i = 0; $i -lt $pos.Length; $i++) {
+        $f = $lines[[int]$pos[$i]].Split(',')
+        $f[1] = Add-Fixed4 $f[1] $val[$i]
+        $lines[[int]$pos[$i]] = $f -join ','
+    }
+    return ,($Latin1.GetBytes(($lines -join "`n")))
+}
+
+function Test-LayoutOurs([string]$TrackDir) {
+    # suzukagp_ene1 がこのスクリプト (か前に配った zip) で作ったものか
+    $mark = Join-Many $TrackDir @($Layout, $LayoutMarkFile)
+    if ((Test-Path -LiteralPath $mark) -and (Read-Latin1 $mark).Contains($LayoutMark)) { return $true }
+    $ui = Join-Many $TrackDir @('ui', $Layout, 'ui_track.json')
+    return ((Test-Path -LiteralPath $ui) -and (Read-Latin1 $ui).Contains($LayoutNameSuffix.Trim()))
+}
+
+function Edit-UiTrack([string]$Text) {
+    # ui_track.json の名前の後ろに $LayoutNameSuffix、説明の頭に $LayoutDesc を足す (ほかはそのまま)
+    $m = [regex]::Match($Text, '"name"\s*:\s*"((?:[^"\\]|\\.)*)"')
+    if ($m.Success) {
+        $e = $m.Groups[1].Index + $m.Groups[1].Length
+        $Text = $Text.Substring(0, $e) + $LayoutNameSuffix + $Text.Substring($e)
+    }
+    $m = [regex]::Match($Text, '"description"\s*:\s*"')
+    if ($m.Success) {
+        $e = $m.Index + $m.Length
+        $Text = $Text.Substring(0, $e) + $LayoutDesc + $Text.Substring($e)
+    }
+    return $Text
+}
+
+function Join-Rel([string]$Base, [string]$Rel) { return (Join-Many $Base ($Rel -split '/')) }
+
+function Install-Layout([string]$AcDir) {
+    # 鈴鹿のバックストレートを大会資料に合わせたレイアウト suzukagp_ene1 を、自分の rt_suzuka と差分から作る。
+    # rt_suzuka がない・版が違うときは作らない。作ったら $true
+    $trackDir = Join-Many $AcDir @('content', 'tracks', $LayoutTrack)
+    if (-not (Test-Path -LiteralPath $trackDir -PathType Container)) {
+        Say "注意: コース $LayoutTrack がないので、バックストレートを直したレイアウト ($Layout) は作りません"
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $TrackPatch)) {
+        Say "注意: 差分 $TrackPatch がないので、$Layout は作りません"
+        return $false
+    }
+    $lay = Join-Path $trackDir $Layout
+    if ((Test-Path -LiteralPath $lay -PathType Container) -and -not (Test-LayoutOurs $trackDir)) {
+        Say "注意: $lay はこのスクリプトで作ったものではないので、上書きしません"
+        return $false
+    }
+    $patch = Read-TrackPatch $TrackPatch
+    $patchId = Get-Sha256Hex ([System.IO.File]::ReadAllBytes($TrackPatch))
+    $mark = Join-Path $lay $LayoutMarkFile
+    if ((Test-Path -LiteralPath $mark) -and (Read-Latin1 $mark).Contains('PATCH=' + $patchId)) {
+        $all = $true
+        foreach ($e in $patch) { if (-not (Test-Path -LiteralPath (Join-Rel $trackDir $e.Dst))) { $all = $false } }
+        if ($all) {
+            Say "$Layout はもう入っています (同じ差分)"
+            return $true
+        }
+    }
+    $srcs = @{}
+    foreach ($e in $patch) {
+        $p = Join-Rel $trackDir $e.Src
+        $data = $null
+        if (Test-Path -LiteralPath $p) { $data = [System.IO.File]::ReadAllBytes($p) }
+        if ($null -eq $data -or (Get-Sha256Hex $data) -ne $e.Sha) {
+            Say ("注意: $LayoutTrack の " + $e.Src + " が、差分を作ったときのものと違う (コースの版が違う) ので、$Layout は作りません")
+            return $false
+        }
+        $srcs[$e.Src] = $data
+    }
+    Plan-Remove $lay
+    Plan-CopyTree (Join-Path $trackDir $LayoutSrc) $lay
+    foreach ($e in $patch) {
+        Plan-WriteBytes (Join-Rel $trackDir $e.Dst) (Apply-TrackPatch $srcs[$e.Src] $e)
+        $srcs.Remove($e.Src)
+        if ($e.Src.EndsWith('.kn5')) {
+            # CSP の陰の付け方 (点の数は同じなので、そのまま使える)
+            $vao = Join-Rel $trackDir ($e.Src.Substring(0, $e.Src.Length - 4) + '.vao-patch')
+            if (Test-Path -LiteralPath $vao) {
+                Plan-Copy $vao (Join-Rel $trackDir ($e.Dst.Substring(0, $e.Dst.Length - 4) + '.vao-patch'))
+            }
+        }
+    }
+    $models = Read-Latin1 (Join-Path $trackDir "models_$LayoutSrc.ini")
+    foreach ($e in $patch) {
+        if ($e.Src.EndsWith('.kn5')) {
+            $models = [regex]::Replace($models, '(?im)^(\s*FILE\s*=\s*)' + [regex]::Escape($e.Src) + '(\s*)$', ('${1}' + $e.Dst + '${2}'))
+        }
+    }
+    Plan-WriteBytes (Join-Path $trackDir "models_$Layout.ini") ($Latin1.GetBytes($models))
+    $ui = Join-Many $trackDir @('ui', $Layout)
+    Plan-Remove $ui
+    Plan-CopyTree (Join-Many $trackDir @('ui', $LayoutSrc)) $ui
+    $srcUi = Join-Many $trackDir @('ui', $LayoutSrc, 'ui_track.json')
+    if (Test-Path -LiteralPath $srcUi) {
+        Plan-WriteBytes (Join-Path $ui 'ui_track.json') ($Latin1.GetBytes((Edit-UiTrack (Read-Latin1 $srcUi))))
+    }
+    Plan-Write $mark ("; $LayoutMark`nPATCH=$patchId`n")
+    return $true
+}
+
+function Remove-Layout([string]$AcDir) {
+    # 作ったレイアウト suzukagp_ene1 を消す (このスクリプトで作ったものだけ)
+    $trackDir = Join-Many $AcDir @('content', 'tracks', $LayoutTrack)
+    if (-not (Test-Path -LiteralPath $trackDir -PathType Container) -or -not (Test-LayoutOurs $trackDir)) { return }
+    Plan-Remove (Join-Path $trackDir $Layout)
+    Plan-Remove (Join-Many $trackDir @('ui', $Layout))
+    Plan-Remove (Join-Path $trackDir "models_$Layout.ini")
+    if (Test-Path -LiteralPath $TrackPatch) {
+        foreach ($e in (Read-TrackPatch $TrackPatch)) {
+            if ($e.Dst.EndsWith('.kn5')) {
+                foreach ($f in @($e.Dst, ($e.Dst.Substring(0, $e.Dst.Length - 4) + '.vao-patch'))) {
+                    $p = Join-Rel $trackDir $f
+                    if (Test-Path -LiteralPath $p) { Plan-Remove $p }
+                }
+            }
+        }
     }
 }
 
@@ -584,6 +783,9 @@ function Install-Cars([string]$AcDir) {
         }
         Remove-Track $AcDir $Track
     }
+    # 7. 鈴鹿のバックストレートを大会資料に合わせたレイアウト (rt_suzuka があれば)
+    $layoutMade = $false
+    if (-not $NoTrack) { $layoutMade = Install-Layout $AcDir }
 
     foreach ($line in $script:Done) { Say $line }
     Say ''
@@ -604,6 +806,9 @@ function Install-Cars([string]$AcDir) {
         Say '1 速 = 24V、2 速 = 48V です。走り出す前にシフトアップを 1 回押して 1 速に入れてください (約 52km/h で 2 速に上げ、約 47km/h より遅くなったら 1 速に戻すのがいちばん速い)。'
         Say '可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、走っているときに右のアプリのバーから開いてください。ログは apps\python\ene1_kv40\logs\ にたまります。'
         Say 'スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps\lua\ene1_start) が、セッションの始まりとピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.0525 (コントロールライン) で、ほかのコースは -GoalLine かアプリのウィンドウで決めます。'
+        if ($layoutMade) {
+            Say '鈴鹿のコース: レイアウト「... Japan GP (Ene-1 back straight)」(suzukagp_ene1) を選ぶと、バックストレートの高さが大会資料の標高図に合います (もとの Japan GP はそのまま)。'
+        }
     }
 }
 
@@ -614,7 +819,10 @@ function Remove-Cars([string]$AcDir) {
         if (Test-Ours $dst) { Plan-Remove $dst }
         elseif (Test-Path -LiteralPath $dst) { Say "$dst はこのスクリプトで入れた車ではないので、消しません" }
     }
-    if (-not $NoTrack) { Remove-Track $AcDir $Track }
+    if (-not $NoTrack) {
+        Remove-Track $AcDir $Track
+        Remove-Layout $AcDir
+    }
     Remove-App $AcDir
     Remove-LuaApp $AcDir
     foreach ($line in $script:Done) { Say $line }

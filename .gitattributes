@@ -9,3 +9,5 @@
 # Windows で動かすもの: bat は cmd が読みやすい CRLF。ps1 は UTF-8 (BOM 付き) の CRLF
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+# 差分 (track_patch/) はバイナリ
+*.bin binary

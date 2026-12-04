@@ -34,17 +34,17 @@ def parse(b):
         elif t == 2:
             r.p += 3
             nv = r.i(); off = r.p; r.p += 44 * nv
-            ni = r.i(); r.p += 2 * ni
+            ni = r.i(); ioff = r.p; r.p += 2 * ni
             r.i(); r.i(); r.f(2); r.f(3); r.f(1); r.u8()
-            meshes.append(dict(name=name, off=off, nv=nv, stride=44, M=parent))
+            meshes.append(dict(name=name, off=off, nv=nv, stride=44, M=parent, ioff=ioff, ni=ni))
         elif t == 3:
             r.p += 3
             for _ in range(r.i()):
                 r.s_(); r.p += 64
             nv = r.i(); off = r.p; r.p += 76 * nv
-            ni = r.i(); r.p += 2 * ni
+            ni = r.i(); ioff = r.p; r.p += 2 * ni
             r.i(); r.i(); r.f(2)
-            meshes.append(dict(name=name, off=off, nv=nv, stride=76, M=parent, skinned=True))
+            meshes.append(dict(name=name, off=off, nv=nv, stride=76, M=parent, skinned=True, ioff=ioff, ni=ni))
         else:
             raise ValueError('node type %d at %d' % (t, r.p))
         for _ in range(nch):
@@ -55,3 +55,7 @@ def parse(b):
 def positions(b, m):
     a = np.frombuffer(b, dtype=np.float32, count=m['nv'] * m['stride'] // 4, offset=m['off']).reshape(m['nv'], m['stride'] // 4)
     return a[:, :3]
+
+
+def indices(b, m):
+    return np.frombuffer(b, dtype=np.uint16, count=m['ni'], offset=m['ioff']).reshape(-1, 3)

@@ -59,6 +59,19 @@ LUA_APP_SRC = os.path.join(ROOT, 'apps', 'lua', 'ene1_start')
 LUA_APP_MARK = 'Ene-1 KV-40: start on the goal line'
 # --goal-line の値を Lua アプリに渡すファイル (アプリのフォルダに書く)
 GOAL_LINE_INI = 'goal_line.ini'
+# 鈴鹿 (rt_suzuka) のバックストレートを大会資料の標高図に合わせたレイアウト suzukagp_ene1 を作る差分
+# (tools/suzuka_backstraight/make_layout.py で作る。動かす量だけで、コースの形は入っていない)。
+# 自分の PC の rt_suzuka を読んで、新しいファイル (*_ene1.kn5・models_suzukagp_ene1.ini・suzukagp_ene1/・
+# ui/suzukagp_ene1/) を足す。もとのファイルは変えない。ENE1_TRACK_PATCH で別の差分を使える (テスト用)
+TRACK_PATCH = os.environ.get('ENE1_TRACK_PATCH') or os.path.join(ROOT, 'track_patch', 'rt_suzuka_suzukagp_ene1.bin')
+LAYOUT_TRACK = 'rt_suzuka'
+LAYOUT_SRC = 'suzukagp'
+LAYOUT = 'suzukagp_ene1'
+LAYOUT_MARK_FILE = 'ene1_layout.ini'
+LAYOUT_MARK = 'Ene-1 KV-40: back straight following the race rules, made by tools/install_car.py'
+LAYOUT_NAME_SUFFIX = ' (Ene-1 back straight)'
+LAYOUT_DESC = ('Ene-1 KV-40 version: the back straight (about 4.2-4.8 km from the control line) follows the height chart '
+               'of the 2026 Ene-1 SUZUKA Challenge rules. Everything else is the same as Japan GP.<br><br>')
 
 
 def windows_steam_roots():
@@ -364,6 +377,10 @@ def install(args, ac):
             print(f'注意: コース {args.track} が見つかりません (--track でコースのフォルダ名を指定'
                   + ('。ゴールラインの位置はそのまま Lua アプリに渡します)' if args.goal_line is not None else ')'))
         remove_track(plan, ac, args.track)
+    # 7. 鈴鹿のバックストレートを大会資料に合わせたレイアウト (rt_suzuka があれば)
+    layout_made = False
+    if not args.no_track:
+        layout_made = install_layout(plan, ac)
 
     for line in plan.done:
         print(line)
@@ -385,6 +402,9 @@ def install(args, ac):
         print('スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps/lua/ene1_start) が、セッションの始まりと'
               'ピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。'
               'ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.0525 (コントロールライン) で、ほかのコースは --goal-line かアプリのウィンドウで決めます。')
+        if layout_made:
+            print('鈴鹿のコース: レイアウト「... Japan GP (Ene-1 back straight)」(suzukagp_ene1) を選ぶと、バックストレートの'
+                  '高さが大会資料の標高図に合います (もとの Japan GP はそのまま)。')
 
 
 def track_surfaces(track_dir):
@@ -538,6 +558,151 @@ def remove_lua_app(plan, ac):
         os.rmdir(dst)
 
 
+def read_track_patch(path):
+    """差分のファイル (track_patch/*.bin) を読む。[(kind, src, dst, sha256, [位置], [値])]。
+    kind 0 = バイナリの float32 に足す (位置はバイト)、kind 1 = csv の 2 列目 (高さ) に 0.0001m 単位で足す (位置は行)"""
+    import struct
+    from array import array
+    data = open(path, 'rb').read()
+    if data[:8] != b'ENE1TRK1':
+        raise ValueError('差分のファイルではありません: ' + path)
+    p = 8
+    n = struct.unpack_from('<i', data, p)[0]; p += 4
+    out = []
+    for _ in range(n):
+        kind = struct.unpack_from('<i', data, p)[0]; p += 4
+        names = []
+        for _ in range(2):
+            ln = struct.unpack_from('<i', data, p)[0]; p += 4
+            names.append(data[p:p + ln].decode('utf-8')); p += ln
+        sha = data[p:p + 32].hex(); p += 32
+        cnt = struct.unpack_from('<i', data, p)[0]; p += 4
+        pos = array('I'); pos.frombytes(data[p:p + 4 * cnt]); p += 4 * cnt
+        val = array('f' if kind == 0 else 'i'); val.frombytes(data[p:p + 4 * cnt]); p += 4 * cnt
+        if sys.byteorder != 'little':
+            pos.byteswap(); val.byteswap()
+        out.append((kind, names[0], names[1], sha, pos, val))
+    return out
+
+
+def add_fixed4(text, q):
+    """'-18.4391' のような小数 4 けたの数 (bytes) に q x 0.0001 を足す (整数で計算して、どこでも同じ字にする)"""
+    s = text.decode('ascii')
+    neg = s.startswith('-')
+    ip, fp = s.lstrip('-').split('.')
+    v = int(ip) * 10000 + int((fp + '0000')[:4])
+    v = (-v if neg else v) + q
+    a = abs(v)
+    return ('%s%d.%04d' % ('-' if v < 0 else '', a // 10000, a % 10000)).encode('ascii')
+
+
+def apply_track_patch(data, kind, pos, val):
+    """差分を当てたバイト列"""
+    import struct
+    if kind == 0:
+        out = bytearray(data)
+        for o, d in zip(pos, val):
+            # float32 + float32 を倍精度で足して float32 に丸める (PowerShell 版と同じ)
+            struct.pack_into('<f', out, o, struct.unpack_from('<f', out, o)[0] + d)
+        return bytes(out)
+    lines = data.split(b'\n')
+    for i, q in zip(pos, val):
+        f = lines[i].split(b',')
+        f[1] = add_fixed4(f[1], q)
+        lines[i] = b','.join(f)
+    return b'\n'.join(lines)
+
+
+def layout_is_ours(track_dir):
+    """suzukagp_ene1 がこのスクリプト (か前に配った zip) で作ったものか"""
+    mark = os.path.join(track_dir, LAYOUT, LAYOUT_MARK_FILE)
+    if os.path.exists(mark) and LAYOUT_MARK in read_text(mark):
+        return True
+    ui = os.path.join(track_dir, 'ui', LAYOUT, 'ui_track.json')
+    return os.path.exists(ui) and LAYOUT_NAME_SUFFIX.strip() in read_text(ui)
+
+
+def edit_ui_track(text):
+    """ui_track.json の名前の後ろに LAYOUT_NAME_SUFFIX、説明の頭に LAYOUT_DESC を足す (ほかはそのまま)"""
+    m = re.search(r'"name"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+    if m:
+        text = text[:m.end(1)] + LAYOUT_NAME_SUFFIX + text[m.end(1):]
+    m = re.search(r'"description"\s*:\s*"', text)
+    if m:
+        text = text[:m.end()] + LAYOUT_DESC + text[m.end():]
+    return text
+
+
+def install_layout(plan, ac):
+    """鈴鹿のバックストレートを大会資料に合わせたレイアウト suzukagp_ene1 を、自分の rt_suzuka と差分から作る。
+    rt_suzuka がない・版が違うときは作らない。作ったら True"""
+    import hashlib
+    track_dir = os.path.join(ac, 'content', 'tracks', LAYOUT_TRACK)
+    if not os.path.isdir(track_dir):
+        print(f'注意: コース {LAYOUT_TRACK} がないので、バックストレートを直したレイアウト ({LAYOUT}) は作りません')
+        return False
+    if not os.path.exists(TRACK_PATCH):
+        print(f'注意: 差分 {TRACK_PATCH} がないので、{LAYOUT} は作りません')
+        return False
+    lay = os.path.join(track_dir, LAYOUT)
+    if os.path.isdir(lay) and not layout_is_ours(track_dir):
+        print(f'注意: {lay} はこのスクリプトで作ったものではないので、上書きしません')
+        return False
+    patch = read_track_patch(TRACK_PATCH)
+    with open(TRACK_PATCH, 'rb') as f:
+        patch_id = hashlib.sha256(f.read()).hexdigest()
+    mark = os.path.join(lay, LAYOUT_MARK_FILE)
+    if (os.path.exists(mark) and ('PATCH=' + patch_id) in read_text(mark)
+            and all(os.path.exists(os.path.join(track_dir, *dst.split('/'))) for _, _, dst, _, _, _ in patch)):
+        print(f'{LAYOUT} はもう入っています (同じ差分)')
+        return True
+    srcs = {}
+    for kind, src, dst, sha, pos, val in patch:
+        p = os.path.join(track_dir, *src.split('/'))
+        data = open(p, 'rb').read() if os.path.exists(p) else None
+        if data is None or hashlib.sha256(data).hexdigest() != sha:
+            print(f'注意: {LAYOUT_TRACK} の {src} が、差分を作ったときのものと違う (コースの版が違う) ので、'
+                  f'{LAYOUT} は作りません')
+            return False
+        srcs[src] = data
+    plan.remove(lay)
+    plan.copytree(os.path.join(track_dir, LAYOUT_SRC), lay)
+    for kind, src, dst, sha, pos, val in patch:
+        plan.write_bytes(os.path.join(track_dir, *dst.split('/')), apply_track_patch(srcs.pop(src), kind, pos, val))
+        vao = os.path.join(track_dir, src[:-4] + '.vao-patch') if src.endswith('.kn5') else None
+        if vao and os.path.exists(vao):     # CSP の陰の付け方 (点の数は同じなので、そのまま使える)
+            plan.copy(vao, os.path.join(track_dir, dst[:-4] + '.vao-patch'))
+    models = read_text(os.path.join(track_dir, f'models_{LAYOUT_SRC}.ini'))
+    for kind, src, dst, _, _, _ in patch:
+        if src.endswith('.kn5'):
+            models = re.sub(r'(?im)^(\s*FILE\s*=\s*)' + re.escape(src) + r'(\s*)$', lambda m: m.group(1) + dst + m.group(2), models)
+    plan.write_bytes(os.path.join(track_dir, f'models_{LAYOUT}.ini'), models.encode('latin-1'))
+    ui = os.path.join(track_dir, 'ui', LAYOUT)
+    plan.remove(ui)
+    plan.copytree(os.path.join(track_dir, 'ui', LAYOUT_SRC), ui)
+    src_ui = os.path.join(track_dir, 'ui', LAYOUT_SRC, 'ui_track.json')
+    if os.path.exists(src_ui):
+        plan.write_bytes(os.path.join(ui, 'ui_track.json'), edit_ui_track(read_text(src_ui)).encode('latin-1'))
+    plan.write(mark, f'; {LAYOUT_MARK}\nPATCH={patch_id}\n')
+    return True
+
+
+def remove_layout(plan, ac):
+    """作ったレイアウト suzukagp_ene1 を消す (このスクリプトで作ったものだけ)"""
+    track_dir = os.path.join(ac, 'content', 'tracks', LAYOUT_TRACK)
+    if not os.path.isdir(track_dir) or not layout_is_ours(track_dir):
+        return
+    plan.remove(os.path.join(track_dir, LAYOUT))
+    plan.remove(os.path.join(track_dir, 'ui', LAYOUT))
+    plan.remove(os.path.join(track_dir, f'models_{LAYOUT}.ini'))
+    dsts = [d for _, _, d, _, _, _ in read_track_patch(TRACK_PATCH)] if os.path.exists(TRACK_PATCH) else []
+    for d in dsts:
+        if d.endswith('.kn5'):
+            for f in (d, d[:-4] + '.vao-patch'):
+                if os.path.exists(os.path.join(track_dir, f)):
+                    plan.remove(os.path.join(track_dir, f))
+
+
 def is_ours(dst):
     """このスクリプトで入れた車か (data/car.ini に build_car.py が書いた印がある)"""
     car_ini = os.path.join(dst, 'data', 'car.ini')
@@ -555,6 +720,7 @@ def remove(args, ac):
             print(f'{dst} はこのスクリプトで入れた車ではないので、消しません')
     if not args.no_track:
         remove_track(plan, ac, args.track)
+        remove_layout(plan, ac)
     remove_app(plan, ac)
     remove_lua_app(plan, ac)
     for line in plan.done:
