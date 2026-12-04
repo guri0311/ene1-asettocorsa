@@ -144,6 +144,16 @@ def main():
         check(not os.path.exists(os.path.join(d, 'data.acd')), 'data.acd を持ってこない')
         check(snapshot(k) == before, '借りた車のファイルは変えない')
 
+        # --skin-from-donor: 借りる車の最初のスキンのファイルだけをコピーする (中のフォルダは除く。ui_skin.json は自分のもの)
+        touch(os.path.join(k, 'skins', 'red', 'sub', 'inner.dds'), 'kunos inner')
+        code, out = run(ac, '--donor', 'abarth500', '--skin-from-donor')
+        sd = os.path.join(d, 'skins', 'default')
+        check(code == 0 and open(os.path.join(sd, 'body.dds')).read() == 'kunos skins/red/body.dds'
+              and not os.path.exists(os.path.join(sd, 'sub')) and not os.path.exists(os.path.join(sd, 'inner.dds'))
+              and 'kunos' not in open(os.path.join(sd, 'ui_skin.json'), encoding='utf-8').read(),
+              '--skin-from-donor: 最初のスキンのファイルだけをコピーする (中のフォルダは除き、ui_skin.json は自分のもの)')
+        shutil.rmtree(os.path.join(k, 'skins', 'red', 'sub'))
+
         code, out = run(ac, '--donor', 'abarth500', '--donor-model')
         check(code == 0 and open(os.path.join(d, f'{cid}.kn5')).read() == 'kunos abarth500.kn5',
               '--donor-model: 3D モデル (LOD のいちばん近いもの) を借りる')
@@ -242,10 +252,14 @@ def main():
               'ゴールラインの位置を Lua アプリに渡す (goal_line.ini の [rt_suzuka])')
         code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.5', '--track', 'other_track')
         txt = open(gl, encoding='ascii').read() if os.path.exists(gl) else ''
-        check(code == 0 and '[other_track]' in txt and 'LINE_PROGRESS=0.50000' in txt and 'other_track' in out,
-              '--track のコースの値として渡す (コースがなければ知らせる)')
+        check(code == 0 and '[other_track]' in txt and 'LINE_PROGRESS=0.50000' in txt and 'other_track' in out
+              and 'そのまま Lua アプリに渡します' in out,
+              '--track のコースの値として渡す (コースがなければ、値はそのまま渡すと知らせる)')
         code, out = run(ac, '--donor', 'abarth500')
         check(code == 0 and not os.path.exists(gl), '--goal-line なしで入れ直すと、前に渡した値を消す (アプリの決まった値を使う)')
+        code, out = run(ac, '--donor', 'abarth500', '--track', 'other_track')
+        check(code == 0 and 'other_track' in out and 'そのまま Lua アプリに渡します' not in out and not os.path.exists(gl),
+              '--goal-line なしでコースがなければ、「値を渡す」とは言わない')
         code, out = run(ac, '--donor', 'abarth500', '--goal-line', '-1')
         check(code == 0 and not os.path.exists(gl), '--goal-line が負なら渡さない')
         code, out = run(ac, '--donor', 'abarth500', '--goal-line', '0.3', '--no-track')

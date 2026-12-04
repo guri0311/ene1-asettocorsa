@@ -31,6 +31,11 @@ jobs:
       - name: ファイルの形・値・鈴鹿シミュとの比べ
         run: python3 tools/check_car.py --report "$RUNNER_TEMP/report.md"
 
+      - name: 可変界磁をギアにした車 (--set fieldGears=1) も作れて、確かめが通るか
+        run: |
+          python3 tools/build_car.py --set fieldGears=1 --out "$RUNNER_TEMP/fieldgears1"
+          python3 tools/check_car.py --set fieldGears=1 --cars "$RUNNER_TEMP/fieldgears1" --quick
+
       - name: AC に入れるスクリプト (Python 版、作りものの AC のフォルダで)
         run: python3 tools/test_install.py
 
