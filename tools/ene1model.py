@@ -166,6 +166,10 @@ SIM_DEFAULTS = {
     # ここで足したもの: 電池の開放電圧をこの使った割合 (0〜1) に固定する (None なら固定しない)。
     # AC のモーターの力は 1 つの電圧でしか作れないので、それと同じ条件で比べるときに使う
     'freezeBatteryAt': None,
+    # ここで足したもの: 48V に切り替えたときに使う界磁の段の番号の一覧 (None なら 0〜6 段すべて)。
+    # AC で可変界磁をギアにしたとき (build_car.py の fieldGears = 1)、48V のギアは gears48Steps の段だけなので、
+    # それと同じ条件で比べるときに使う
+    'steps48': None,
 }
 
 
@@ -188,7 +192,12 @@ def field_list(p):
 
 
 def params_48v(p):
-    """走りながら切り替えるときの 48V の組み方 (40 本直列。界磁の段は 48V の実験の値。suzuka-sim.js の packModes と同じ)"""
+    """走りながら切り替えるときの 48V の組み方 (40 本直列。界磁の段は 48V の実験の値。suzuka-sim.js の packModes と同じ)。
+    steps48 があれば、48V ではその段だけを使う (ここで足したもの。drive() の step は、その一覧の中の番号になる)"""
+    steps = p.get('steps48')
+    if steps is not None:
+        ratios = [FIELD['v48'][int(s)] for s in steps]
+        return dict(p, series=40, parallel=1, fieldRatios=ratios, fieldSteps=len(ratios))
     return dict(p, series=40, parallel=1, fieldRatios=FIELD['v48'])
 
 
