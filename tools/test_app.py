@@ -10,8 +10,13 @@ AC は使わない。AC の中の本当の動き (acsys.CS.KersInput がある�
   - lookup(): アクセル 0 は段 -1・電流 0。電池から電流が流れているのに段 -1 にならない (アクセルが少しのとき)
   - lookup(): スプロケット (44T〜72T) を変えても、鈴鹿シミュのモーターのモデル (drive()) と同じ段・電流になる
     (AC の回転数で引くので、歯数によらない)
-  - ERS (KERS のボタン): 押している間は boost の表を使い、1 周の仕事 (ersKjPerLap) を使い切ったら止まる。周が変わると戻る
-  - セッションのやり直し (周回数が減る、同じ周で周の時間が 0 に戻る) で mAh・時間を 0 にして、新しいログを作る
+  - ERS (KERS のボタン): 押している間は boost の表を使い、1 周の仕事 (ersKjPerLap) を使い切ったら止まる。周が変わると戻る。
+    ニュートラルと、足すトルクが 0 の回転数 (約 2420rpm より上) では ERS にしない。AC の acsys.CS.ERSCurrentKJ が
+    あればその値を使い、なければアプリで数える
+  - セッションのやり直し (周回数が減る、同じ周で止まっているかピットのボックスで周の時間が戻る) で mAh・時間を 0 にして、
+    新しいログを作る。ゴールラインの手前 (Lua アプリ ene1_start が置く所) から走り出してラインを越えたとき
+    (0 周目のまま周の時間が 0 に戻る) はやり直しにしない
+  - 一時停止のあとの長いフレームで、mAh・ERS・時間が跳ね上がらない
   - ログ: 10 Hz で、フレームの時間がずれても行の数がずれない。UTF-8 で書く。ほかの車では何もしない
 """
 
@@ -83,6 +88,7 @@ class FakeAC(object):
         self.next_id = 0
         self.listeners = {}
         self.no_kers = False
+        self.in_pit = False
 
     def _id(self):
         self.next_id += 1
@@ -125,6 +131,9 @@ class FakeAC(object):
 
     def getCarName(self, i):
         return self.car
+
+    def isCarInPit(self, i):
+        return 1 if self.in_pit else 0
 
     def getCarState(self, i, key):
         if key == 'KersInput' and self.no_kers:
@@ -203,6 +212,8 @@ def main():
         test_ers(app, fake, table)
         test_restart_and_log(app, fake, acdir)
         app.acShutdown()
+
+        test_goal_line_start(app_dir)
 
         # ほかの車では何もしない
         fake2 = FakeAC()
@@ -334,6 +345,41 @@ def test_ers(app, fake, table):
           '1 周の仕事を使い切ったら ERS は止まる (%.0f s で %.3f kJ)' % (n / 30.0, used / 1000))
     frame(app, fake, Gear=2, Gas=1.0, RPM=1200, LapCount=2, LapTime=50, KersInput=1.0)
     check(0 < app.ers_j < used, '次の周になると、また使える')
+    # ニュートラル・足すトルクが 0 の回転数では ERS にしない (表示もログも)
+    app.ers_j = 0.0
+    for i in range(8):
+        frame(app, fake, Gear=1, Gas=1.0, RPM=1500, LapCount=2, LapTime=200 + i * 33, KersInput=1.0)
+    check(app.ers_j == 0.0 and 'ERS' not in fake.texts[app.labels['pack']], 'ニュートラルでは KERS のボタンを押しても ERS にしない')
+    app.log_file.flush()
+    with open(app.log_path, encoding='utf-8') as f:
+        last = f.read().splitlines()[-1].split(',')
+    check(last[app.COLUMNS.index('gear')] == '0' and last[app.COLUMNS.index('ers')] == '0',
+          'ニュートラルではログの ers も 0')
+    hi = next(r for r in range(0, 4000, 10) if app.ers_torque(r) <= 0 and r > 1000)
+    for i in range(8):
+        frame(app, fake, Gear=2, Gas=1.0, RPM=hi + 50, LapCount=2, LapTime=500 + i * 33, KersInput=1.0)
+    check(app.ers_j == 0.0 and 'ERS' not in fake.texts[app.labels['pack']],
+          '足すトルクが 0 の回転数 (%d rpm より上) では ERS にしない' % hi)
+    app.log_file.flush()
+    with open(app.log_path, encoding='utf-8') as f:
+        last = f.read().splitlines()[-1].split(',')
+    check(last[app.COLUMNS.index('ers')] == '0', 'そのときログの ers も 0')
+    # AC の acsys.CS.ERSCurrentKJ があれば、AC の数えた量を使う (アプリでは数えない)
+    app.acsys.CS.ERSCurrentKJ = 'ERSCurrentKJ'
+    try:
+        frame(app, fake, Gear=2, Gas=1.0, RPM=1200, LapCount=2, LapTime=900, KersInput=1.0, ERSCurrentKJ=0.4)
+        check(abs(app.ers_j - 400.0) < 1e-9 and 'ERS' in fake.texts[app.labels['pack']],
+              'ERSCurrentKJ があれば AC の量 (0.4 kJ) を使い、まだ残っていれば ERS')
+        frame(app, fake, Gear=2, Gas=1.0, RPM=1200, LapCount=2, LapTime=933, KersInput=1.0, ERSCurrentKJ=0.4)
+        check(abs(app.ers_j - 400.0) < 1e-9, 'ERSCurrentKJ があるときは、アプリで足さない')
+        frame(app, fake, Gear=2, Gas=1.0, RPM=1200, LapCount=2, LapTime=966, KersInput=1.0, ERSCurrentKJ=kj)
+        check('ERS' not in fake.texts[app.labels['pack']], 'AC の量が 1 周の仕事に届いたら ERS は止まる')
+    finally:
+        del app.acsys.CS.ERSCurrentKJ
+        fake.state.pop('ERSCurrentKJ', None)
+    app.ers_j = 0.0
+    frame(app, fake, Gear=2, Gas=1.0, RPM=1200, LapCount=2, LapTime=1000, KersInput=1.0)
+    check(app.ers_j > 0, 'ERSCurrentKJ がない AC では、アプリで数える')
     # KersInput がない AC でも止まらない
     fake.no_kers = True
     try:
@@ -375,17 +421,28 @@ def test_restart_and_log(app, fake, acdir):
     check(app.mah > 0, 'やり直したあとも mAh を数える')
     frame(app, fake, 0.033, Gear=2, Gas=0.0, RPM=0, LapCount=0, LapTime=500)
     check(app.mah == 0 and app.log_path != second, '周回数が減ってもやり直し (mAh 0、新しいログ)')
-    # 遅いフレーム (一時停止のあと) でも、まとめて何行も書かない
+    # 遅いフレーム (一時停止のあと) でも、まとめて何行も書かない。mAh・ERS・時間も跳ね上がらない
     app.close_log()
     app.open_log()
     p = app.log_path
-    frame(app, fake, 5.0, Gear=2, Gas=1.0, RPM=1500, LapCount=0, LapTime=600)
+    mah0, t0 = app.mah, app.t_total
+    app.ers_j = 0.0
+    frame(app, fake, 5.0, Gear=2, Gas=1.0, RPM=1500, LapCount=0, LapTime=600, KersInput=1.0)
+    check(app.mah == mah0 and app.t_total == t0 and app.ers_j == 0.0,
+          '一時停止のあとの長いフレーム (5 s) は mAh・ERS・時間に足さない')
+    for dt in (0.0, -0.1, float('nan')):
+        frame(app, fake, dt, Gear=2, Gas=1.0, RPM=1500, LapCount=0, LapTime=600, KersInput=1.0)
+    check(app.mah == mah0 and app.t_total == t0, '時間が 0・負・NaN のフレームも足さない')
+    frame(app, fake, 0.4, Gear=2, Gas=1.0, RPM=1500, LapCount=0, LapTime=1000, KersInput=0.0)
+    ib = app.lookup(1, 1500, 1.0)[2]
+    check(abs(app.mah - mah0 - ib * 0.4 / 3.6) < 1e-6 and abs(app.t_total - t0 - 0.4) < 1e-9,
+          '少し長いだけのフレーム (0.4 s。止まらずに走っている) は足す')
     for i in range(3):
-        frame(app, fake, 0.01, Gear=2, Gas=1.0, RPM=1500, LapCount=0, LapTime=610 + i * 10)
+        frame(app, fake, 0.01, Gear=2, Gas=1.0, RPM=1500, LapCount=0, LapTime=1010 + i * 10)
     app.close_log()
     with open(p, encoding='utf-8') as f:
         n = len(f.read().splitlines()) - 1
-    check(n <= 2, '長いフレームのあとにまとめて書かない (%d 行)' % n)
+    check(n <= 5, '長いフレームのあとにまとめて書かない (%d 行)' % n)
     # UTF-8 で開く
     check("encoding='utf-8'" in open(APP, encoding='utf-8').read().replace('"', "'"),
           'ファイルは UTF-8 で開く (encoding を書く)')
@@ -395,6 +452,84 @@ def test_restart_and_log(app, fake, acdir):
     app.on_log_clicked()
     check(app.log_file is not None and fake.texts[app.btn_log] == 'LOG: ON', 'ボタンでログを始める')
     check(len(os.listdir(log_dir)) >= 4, 'ログは上書きしない (%d ファイル)' % len(os.listdir(log_dir)))
+
+
+def test_goal_line_start(app_dir):
+    """Lua アプリ (ene1_start) がゴールラインの 1.54m 手前に置いた車で走り出し、0 周目のまま
+    周の時間が 0 に戻っても (計測の始まり) やり直しにしない。本当のやり直しはやり直しにする"""
+    fake = FakeAC()
+    app = load_app(fake, app_dir)
+    log_dir = app.LOG_DIR
+    files0 = set(os.listdir(log_dir))
+    app.acMain('1.16')
+    first = app.log_path
+    st = dict(Gear=2, LapCount=0, KersInput=0.0, Brake=0.0)
+    lap_ms = 0
+    # セッションの始まり: 止まっている。Lua アプリが 0.5 s 後に車を移す (周の時間が戻ることがあるとして、まだ何も
+    # 使っていないので、やり直しにしない)
+    for i in range(15):
+        lap_ms += 33
+        frame(app, fake, 0.033, Gas=0.0, RPM=0, SpeedKMH=0.0, LapTime=lap_ms, **st)
+    frame(app, fake, 0.033, Gas=0.0, RPM=0, SpeedKMH=0.0, LapTime=0, **st)
+    lap_ms = 0
+    check(app.log_path == first, 'まだ何も使っていないときに周の時間が戻っても、新しいログにしない')
+    # 走り出す (約 1.75 s で 6 km/h、1.54m 先のゴールラインを越える)
+    for i in range(53):
+        lap_ms += 33
+        kmh = 6.0 * i / 52.0
+        frame(app, fake, 0.033, Gas=1.0, RPM=kmh / 3.6 / 0.174 * 3 * 60 / (2 * math.pi), SpeedKMH=kmh,
+              LapTime=lap_ms, **st)
+    mah_before = app.mah
+    t_before = app.t_total
+    check(mah_before > 0, '走り出すと mAh が増える (%.2f mAh)' % mah_before)
+    # ゴールラインを越える: 0 周目のまま、周の時間が 0 に戻る (計測の始まり)
+    lap_ms = 0
+    for i in range(30):
+        frame(app, fake, 0.033, Gas=1.0, RPM=150 + i, SpeedKMH=6.0 + i * 0.1, LapTime=lap_ms, **st)
+        lap_ms += 33
+    check(app.mah > mah_before and app.t_total > t_before, 'ゴールラインを越えても mAh と時間を 0 にしない')
+    new_files = set(os.listdir(log_dir)) - files0
+    check(app.log_path == first and new_files == {os.path.basename(first)},
+          'ゴールラインを越えてもログのファイルは 1 つのまま (%r)' % sorted(new_files))
+    app.log_file.flush()
+    with open(first, encoding='utf-8') as f:
+        rows = [r.split(',') for r in f.read().splitlines()[1:]]
+    ts = [float(r[0]) for r in rows]
+    laps = [float(r[2]) for r in rows]
+    check(all(b > a for a, b in zip(ts, ts[1:])) and any(b < a for a, b in zip(laps, laps[1:])),
+          'ログの時刻は続き、周の時間だけが 0 に戻る')
+    # 0 周目で止まって周の時間が戻る (やり直し) は、やり直しにする
+    frame(app, fake, 0.033, Gas=0.0, RPM=0, SpeedKMH=0.0, LapTime=0, **st)
+    check(app.mah == 0 and app.log_path != first, '0 周目でも、止まった状態で周の時間が戻ればやり直し')
+    second = app.log_path
+    # ピットのボックスに戻った (落ちて揺れて少し速さが出ている) ときもやり直し
+    lap_ms = 0
+    for i in range(30):
+        lap_ms += 33
+        frame(app, fake, 0.033, Gas=1.0, RPM=600, SpeedKMH=20.0, LapTime=lap_ms, **dict(st, LapCount=1))
+    fake.in_pit = True
+    frame(app, fake, 0.033, Gas=0.0, RPM=0, SpeedKMH=3.0, LapTime=0, **dict(st, LapCount=1))
+    fake.in_pit = False
+    check(app.mah == 0 and app.log_path != second, 'ピットのボックスに戻って周の時間が戻ればやり直し')
+    third = app.log_path
+    # 周回数が 1 つ増えるのが 1 フレーム遅れても (周の時間だけ先に 0 に戻る)、走っていればやり直しにしない
+    lap_ms = 0
+    for i in range(30):
+        lap_ms += 33
+        frame(app, fake, 0.033, Gas=1.0, RPM=1500, SpeedKMH=50.0, LapTime=lap_ms, **dict(st, LapCount=1))
+    frame(app, fake, 0.033, Gas=1.0, RPM=1500, SpeedKMH=50.0, LapTime=0, **dict(st, LapCount=1))
+    frame(app, fake, 0.033, Gas=1.0, RPM=1500, SpeedKMH=50.0, LapTime=33, **dict(st, LapCount=2))
+    check(app.mah > 0 and app.log_path == third, '走っているときに周の時間が戻っても (ゴールライン) やり直しにしない')
+    # ac.isCarInPit がない AC でも止まらない (速さだけで決める)
+    for i in range(30):
+        frame(app, fake, 0.033, Gas=1.0, RPM=1500, SpeedKMH=50.0, LapTime=66 + i * 33, **dict(st, LapCount=2))
+    del app.ac.isCarInPit
+    try:
+        frame(app, fake, 0.033, Gas=0.0, RPM=0, SpeedKMH=0.0, LapTime=0, **dict(st, LapCount=2))
+        check(app.mah == 0 and app.log_path != third, 'ac.isCarInPit がない AC でも、止まって周の時間が戻ればやり直し')
+    except Exception as e:
+        check(False, 'ac.isCarInPit がない AC でも止まらない: %r' % e)
+    app.acShutdown()
 
 
 if __name__ == '__main__':
