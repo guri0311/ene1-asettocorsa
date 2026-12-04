@@ -37,7 +37,9 @@ PARAM_TABLE = [
     # ---- 鈴鹿シミュと同じ値 (車と電池) ----
     ('massKg', 85.5, 'kg', 'チーム', '総重量 (ドライバー込み。2026-11 に 3 輪の荷重を測った: 左 31・右 31・後 23.5kg)'),
     ('crr', 0.003, '', '見積もり', '転がり抵抗係数 (上位チーム並み)'),
-    ('cdA', 0.075 * 0.215, 'm2', 'チーム', '空気抵抗係数 x 前面投影面積 (2026-11 にチームから: Cd 0.075 x A 0.215m2 = 0.016125)'),
+    ('cdA', 0.080526 * 0.216464, 'm2', 'チーム',
+     '空気抵抗係数 x 前面投影面積 (2026-12-04 にチームから、カウル本体: Cd 0.080526 x A 0.216464m2 = 0.017431。'
+     '前は Cd 0.075 x 0.215m2 = 0.016125)'),
     ('tireDiameterM', 0.348, 'm', 'チーム', 'タイヤの外径 (IRC EC-R 14 インチ。14x1.75 = ETRTO 47-254 として 254 + 2 x 47 = 348mm。太さは見積もり)'),
     ('tyrePressureBar', 4.9, 'bar', 'チーム', 'タイヤの空気圧'),
     ('driveTeeth', 20, '', 'チーム', 'ドライブスプロケットの歯数 (2026-12-01 の可変界磁の実験のときの歯数。前は 25)'),
@@ -74,9 +76,12 @@ PARAM_TABLE = [
      '24V と 48V を切り替え、電池の状態は acBatteryUsed に固定、1 回目) で、12A に上げて増えた力 x 速さ を 1 周で足したもの '
      '(上りで約 48 秒、約 1.78kJ)。--set ersKjPerLap=1.5 のように決めた値も入れられる'),
     ('acBatteryUsed', 0.17, '', '見積もり',
-     'AC のモーターの力を決める電池の状態 (使った割合)。0.17 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (24V と 48V を切り替え、可変界磁は自動で 6:19) と同じになる'),
+     'AC のモーターの力を決める電池の状態 (使った割合)。0.17 で 1 周のタイムが鈴鹿シミュの 3 回の平均 (24V と 48V を切り替え、可変界磁は自動で 6:20.6。AC は 6:20.2) とほぼ同じになる'),
     ('batteryGaugeMahPerL', 100.0, 'mAh/L', '見積もり', 'AC の燃料計の 1L を電池の何 mAh とするか (燃料計を電池の残りの目安にする)'),
-    ('frontalAreaM2', 0.215, 'm2', 'チーム', '前面投影面積 (2026-11 にチームから)。CdA は変えずに Cd を決めるのに使う'),
+    ('frontalAreaM2', 0.216464, 'm2', 'チーム', '前面投影面積 (2026-12-04 にチームから、カウル本体。前は 0.215m2)。CdA は変えずに Cd を決めるのに使う'),
+    ('liftCl', 0.167165, '', 'チーム',
+     '揚力係数 (2026-12-04 にチームから、カウル本体。前面投影面積に対する値。上向き (車が浮く向き) を正とした)。'
+     'AC の CL は下向き (ダウンフォース) が正なので、符号を逆にして body_cl.lut に入れる。Cd と同じく 20C の空気の密度に合わせる'),
     ('wheelbaseM', 1.08, 'm', 'チーム', 'ホイールベース (規則は 1.0m 以上。2026-12-01 にチームから。前は 1.61m と聞いていた)'),
     ('frontTrackM', 0.40, 'm', 'チーム', 'トレッド (前 2 輪の間。規則は 0.38m 以上。2026-12-01 にチームから。前は 0.41m)'),
     ('bodyLengthM', 2.68, 'm', 'チーム', '全長 (規則は 3.5m 以下。2026-12-01 にチームから)。物理には使わず、規則と寸法の確かめに使う'),
@@ -808,6 +813,11 @@ def body_cd(P):
     return P['cdA'] * P['airDensity'] / AC_RHO / P['frontalAreaM2']
 
 
+def body_cl(P):
+    """AC の CL (下向きが正)。liftCl は上向きが正なので符号を逆にし、Cd と同じく AC の 20C の空気の密度に合わせる"""
+    return -P['liftCl'] * P['airDensity'] / AC_RHO
+
+
 def aero_ini(P):
     span = 0.60
     chord = P['frontalAreaM2'] / span
@@ -818,6 +828,8 @@ def aero_ini(P):
             (';', f'Frontal area = CHORD x SPAN = {fmt(P["frontalAreaM2"])} m2. CdA = {fmt(P["cdA"])} m2 at air density '
                   f'{fmt(P["airDensity"])}:'),
             (';', f'Cd in body_cd.lut is scaled so that AC at {fmt(AC_TEMP_C)} C (air density {AC_RHO:.4f}) gives the same drag.'),
+            (';', f'Lift coefficient {fmt(P["liftCl"])} (up is positive). AC uses down as positive, so body_cl.lut is negative'),
+            (';', 'and scaled in the same way.'),
             ('CHORD', fmt(chord, 5)),
             ('SPAN', fmt(span, 3)),
             ('POSITION', vec(0, 0, 0)),
@@ -837,7 +849,7 @@ def aero_ini(P):
             ('ZONE_RIGHT_CL', '0'),
             ('ZONE_RIGHT_CD', '0'),
         ]),
-    ], comment='CFRP cowl. Drag = 0.5 x air density x v^2 x Cd x area. No lift. Drive at 20 C in AC.')
+    ], comment='CFRP cowl. Drag = 0.5 x air density x v^2 x Cd x area. Lift = 0.5 x air density x v^2 x Cl x area. Drive at 20 C in AC.')
 
 
 def brake_values(P):
@@ -1260,7 +1272,7 @@ def build_car(P, car, out_root, consumption=None, ers=None):
         'ecr_tcurve.lut': lut_text([(-20, 1), (0, 1), (100, 1), (200, 1)], nd=2),
         'aero.ini': aero_ini(P),
         'body_cd.lut': lut_text([(-30, body_cd(P)), (0, body_cd(P)), (30, body_cd(P))], nd=6),
-        'body_cl.lut': lut_text([(-30, 0), (0, 0), (30, 0)], nd=1),
+        'body_cl.lut': lut_text([(-30, body_cl(P)), (0, body_cl(P)), (30, body_cl(P))], nd=6),
         'brakes.ini': brakes_ini(P),
         'electronics.ini': electronics_ini(),
         'setup.ini': setup_ini(P),
