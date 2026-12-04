@@ -4,8 +4,6 @@ from PIL import Image
 from kn5 import write_kn5, read_kn5, dds_rgba, dds_dxt1
 OUT = 'out'
 meshes = list(np.load(f'{OUT}/meshes.npy', allow_pickle=True))
-collider = [m for m in meshes if m['name'] == 'collider'][0]
-meshes = [m for m in meshes if m['name'] != 'collider']
 lay = json.load(open(f'{OUT}/layout.json'))
 
 def solid(rgb, a=255, n=8):
@@ -20,7 +18,6 @@ TEX = {
     'ene1_rim.dds': solid((20, 150, 225)),
     'ene1_disc.dds': solid((25, 45, 90)),
     'ene1_hub.dds': solid((170, 170, 175)),
-    'ene1_collider.dds': solid((255, 0, 255)),
 }
 def refl(amb, dif, spec, exp, fc, fe, fm):
     return dict(ksAmbient=amb, ksDiffuse=dif, ksSpecular=spec, ksSpecularEXP=exp, ksEmissive=(0.0, 0.0, 0.0),
@@ -58,15 +55,13 @@ for wn, pos in lay['wheels'].items():
     children.append(dummy('SUSP_' + wn[-2:], pos))
     children.append(dummy(wn, pos, [mesh_node(m, names) for m in meshes if m['parent'] == wn]))
 root = dummy('ene1_kv40', children=children)
-textures = [(n, dds_dxt1(img) if n == 'ene1_body.dds' else dds_rgba(img)) for n, img in TEX.items() if n != 'ene1_collider.dds']
+textures = [(n, dds_dxt1(img) if n == 'ene1_body.dds' else dds_rgba(img)) for n, img in TEX.items()]
 write_kn5(f'{OUT}/ene1_kv40.kn5', textures, MATS, root)
 
-cmat = [dict(name='collider', shader='ksPerPixel', props=pp(0.5, 0.5, 0, 1), maps=[('txDiffuse', 0, 'ene1_collider.dds')])]
-croot = dummy('collider_root', children=[mesh_node(collider, ['collider'])])
-write_kn5(f'{OUT}/collider.kn5', [('ene1_collider.dds', dds_rgba(TEX['ene1_collider.dds']))], cmat, croot)
+# 当たり判定 (collider.kn5) は collider.py で作る
 
 # 読み直して確かめる
-for f in ('ene1_kv40.kn5', 'collider.kn5'):
+for f in ('ene1_kv40.kn5',):
     ver, tex, mats, r = read_kn5(f'{OUT}/{f}')
     nodes = []
     def walk(n, d=0):

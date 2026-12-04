@@ -9,7 +9,7 @@
 
 値の多くは、guri0311/ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim/suzuka-sim.js) と同じ。
 鈴鹿シミュの値を変えたら、ここも合わせる。3D モデルは model/ にあるもの (チームのカウルから作った) で、ここでは作らない。
-音・当たり判定・ドライバーは tools/install_car.py がほかの車から借りる。
+音・影・ドライバーは tools/install_car.py がほかの車から借りる (3D モデルと当たり判定は model/ のもの)。
 
 書き出す ini と lut は ASCII だけで、コメントは行の頭の ';' にする (AC の読み取りに合わせる。
 値の後ろにコメントを書くと、ファイル名に空白が付くことがある)。
@@ -140,6 +140,18 @@ SUSP_ARM_M = 0.12
 MODEL_NOSE_TIP_Y = 0.161          # 先端の地面からの高さ
 MODEL_CANOPY_FROM_NOSE = 0.705    # キャノピー (前の透明な所) の真ん中の後ろの端: 先端から後ろへ (kn5 の Z = +0.577)
 MODEL_CANOPY_Y = 0.448            # その 5cm 前のキャノピーの高さ (真ん中)
+
+# colliders.ini の箱 (車体の底が地面とこするのを見る)。車体の底の形に合わせて前後に 4 つ並べる。
+# (前の端の Z, 後ろの端の Z, 幅) [m]。Z は 3D モデルの Z (重心から前が +)。幅は、その区間で地面から
+# 0.031〜0.111m の高さの車体の幅のいちばん狭い所 (model/src/collider.py が出す表) を cm で切り下げた。
+# 車体の先端 (+0.95 より前) は底が上がっているので箱を置かない。後ろの端の 15cm は細すぎるので置かない
+BOTTOM_BOXES = [
+    (0.95, 0.55, 0.32),     # 前輪の前
+    (0.55, -0.45, 0.34),    # 前輪のあたり〜真ん中 (前輪のタイヤハウスの穴の所で狭い)
+    (-0.45, -0.85, 0.24),   # 後輪のあたり
+    (-0.85, -1.25, 0.06),   # 後ろの細い所
+]
+BOTTOM_BOX_H = 0.08
 
 # AC の空気の密度は気温で決まり (1.2922 - 0.0041 x 気温)、エンジン (ここではモーター) のトルクにも
 # 密度 x 0.8263 が掛かる。20C でトルクの係数がちょうど 1 になるので、AC は 20C で走らせる前提にし、
@@ -976,15 +988,20 @@ def driver3d_ini(P):
 
 
 def colliders_ini(P, geo):
-    size_y = 0.08
-    centre_y = P['groundClearanceM'] + size_y / 2 - geo['h_body']
-    return ini_text([
-        ('COLLIDER_0', [
-            (';', f'Box under the car (from the CG, m). Its bottom is {fmt(P["groundClearanceM"] * 100)} cm above the ground.'),
-            ('CENTRE', vec(0, centre_y, P['wheelbaseM'] * (0.5 - geo['cg_location']))),
-            ('SIZE', vec(round(P['frontTrackM'] - 0.06, 3), size_y, round(P['wheelbaseM'], 3))),
-        ]),
-    ])
+    centre_y = P['groundClearanceM'] + BOTTOM_BOX_H / 2 - geo['h_body']
+    sections = []
+    for i, (z_front, z_rear, width) in enumerate(BOTTOM_BOXES):
+        items = []
+        if i == 0:
+            items.append((';', 'Boxes under the car along the body (from the CG, m), from model/ (the team cowl). '
+                               f'Their bottom is {fmt(P["groundClearanceM"] * 100)} cm above the ground.'))
+            items.append((';', 'The shape of the whole body is in collider.kn5 (model/collider.kn5).'))
+        items += [
+            ('CENTRE', vec(0, centre_y, (z_front + z_rear) / 2)),
+            ('SIZE', vec(width, BOTTOM_BOX_H, round(z_front - z_rear, 3))),
+        ]
+        sections.append((f'COLLIDER_{i}', items))
+    return ini_text(sections)
 
 
 def ai_ini(up_rpm, down_rpm):
@@ -1049,8 +1066,8 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s, ers_kj):
         + f'値は ene1 リポジトリの鈴鹿シミュ (tools/suzuka_sim) と同じ (見積もりを含む)。燃料計は電池の目安 (1L = {fmt(P["batteryGaugeMahPerL"])}mAh)。<br>'
         f'鈴鹿フルコースを止まった状態から全開で 1 周: 約 {m.fmt_lap(lap_s)} (AC と同じ式で計算)。<br>'
         f'KERS のボタン = ERS (上りで電池の電流の上限を {fmt(P["ersBoostA"])}A に上げるつもり。1 周 {ers_kj:.3f}kJ まで)。<br>'
-        '3D モデル (カウル・キャノピー・タイヤ) はチームのカウルから作ったもの (model/ene1_kv40.kn5)。'
-        'ドライバー・音・当たり判定はほかの車から借りる (tools/install_car.py)。'
+        '3D モデル (カウル・キャノピー・タイヤ) と当たり判定はチームのカウルから作ったもの (model/ene1_kv40.kn5・collider.kn5)。'
+        'ドライバー・音・影はほかの車から借りる (tools/install_car.py)。'
     )
     return json.dumps({
         'name': car['screen'],
