@@ -28,6 +28,7 @@ PS_ARGS = {
     '--ac': '-AC', '--donor': '-Donor', '--sound-donor': '-SoundDonor', '--dry-run': '-DryRun',
     '--list-donors': '-ListDonors', '--remove': '-Remove', '--no-sound': '-NoSound',
     '--skin-from-donor': '-SkinFromDonor', '--donor-model': '-DonorModel',
+    '--donor-collider': '-DonorCollider',
     '--track': '-Track', '--no-track': '-NoTrack', '--goal-line': '-GoalLine',
 }
 
@@ -115,6 +116,7 @@ def main():
             f.write(knh)
         touch(os.path.join(k, 'texture', 'tex.dds'), 'kunos texture')
         own_kn5 = open(os.path.join(ROOT, 'model', f'{cid}.kn5'), 'rb').read()
+        own_collider = open(os.path.join(ROOT, 'model', 'collider.kn5'), 'rb').read()
         before = snapshot(k)
 
         code, out = run(ac, '--list-donors')
@@ -127,7 +129,8 @@ def main():
         check(code == 0, '入れる (Kunos の車から借りる)')
         check(open(os.path.join(d, f'{cid}.kn5'), 'rb').read() == own_kn5, '3D モデルは model/ のチームのもの')
         check(not os.path.exists(os.path.join(d, 'texture')), 'チームのモデルでは借りた車の texture を持ってこない')
-        check(open(os.path.join(d, 'collider.kn5')).read() == 'kunos collider.kn5', '当たり判定は借りる')
+        check(open(os.path.join(d, 'collider.kn5'), 'rb').read() == own_collider, '当たり判定は model/ のチームのもの')
+        check('model' in out and 'collider.kn5' in out, '使った当たり判定を知らせる')
         got = open(os.path.join(d, 'driver_base_pos.knh'), 'rb').read()
         check(len(got) == len(knh) and got != knh
               and got == knh.replace(struct.pack('<f', 0.25), struct.pack('<f', 0.25 - 3.0), 1),
@@ -144,9 +147,15 @@ def main():
         check(not os.path.exists(os.path.join(d, 'data.acd')), 'data.acd を持ってこない')
         check(snapshot(k) == before, '借りた車のファイルは変えない')
 
+        code, out = run(ac, '--donor', 'abarth500', '--donor-collider')
+        check(code == 0 and open(os.path.join(d, f'{cid}.kn5'), 'rb').read() == own_kn5
+              and open(os.path.join(d, 'collider.kn5')).read() == 'kunos collider.kn5',
+              '--donor-collider: 3D モデルはチームのもの、当たり判定だけ借りる')
+
         code, out = run(ac, '--donor', 'abarth500', '--donor-model')
         check(code == 0 and open(os.path.join(d, f'{cid}.kn5')).read() == 'kunos abarth500.kn5',
               '--donor-model: 3D モデル (LOD のいちばん近いもの) を借りる')
+        check(open(os.path.join(d, 'collider.kn5')).read() == 'kunos collider.kn5', '--donor-model: 当たり判定も借りる')
         check(open(os.path.join(d, 'driver_base_pos.knh'), 'rb').read() == knh
               and os.path.exists(os.path.join(d, 'texture', 'tex.dds')), '--donor-model: ドライバーと texture はそのまま')
 

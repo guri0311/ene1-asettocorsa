@@ -4,7 +4,7 @@ Claude Code・Antigravity など、どのエージェントもまずこれと [R
 
 ## このリポジトリ
 
-Ene-1 KV-40 の車を Assetto Corsa（AC）で走らせる car mod（物理データと、チームのカウルから作った 3D モデル。音・当たり判定・ドライバーはほかの車から借りる）。車とレースの値は [guri0311/ene1](https://github.com/guri0311/ene1) の鈴鹿シミュ（`tools/suzuka_sim/suzuka-sim.js`）が元で、向こうの `docs/HANDOVER.md` に前提と出どころがある。
+Ene-1 KV-40 の車を Assetto Corsa（AC）で走らせる car mod（物理データと、チームのカウルから作った 3D モデルと当たり判定。音・影・ドライバーはほかの車から借りる）。車とレースの値は [guri0311/ene1](https://github.com/guri0311/ene1) の鈴鹿シミュ（`tools/suzuka_sim/suzuka-sim.js`）が元で、向こうの `docs/HANDOVER.md` に前提と出どころがある。
 
 ## ユーザー（チーム）とのやりとり
 

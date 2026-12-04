@@ -4,8 +4,8 @@
 使い方:
   python3 tools/install_car.py --donor abarth500
       AC のフォルダを探し、content/cars/ に ene1_kv40 を入れる。
-      3D モデルは model/ene1_kv40.kn5 (チームのカウルから作ったもの)。当たり判定・ドライバーの姿勢・影・音は
-      abarth500 (Abarth 500) から借りる (ドライバーは屋根から出るので地面の下に沈める)
+      3D モデルは model/ene1_kv40.kn5、当たり判定は model/collider.kn5 (どちらもチームのカウルから作ったもの)。
+      ドライバーの姿勢・影・音は abarth500 (Abarth 500) から借りる (ドライバーは屋根から出るので地面の下に沈める)
   python3 tools/install_car.py --donor gokart_ev --sound-donor abarth500
       3D モデルと音を別の車から借りる
   python3 tools/install_car.py --ac "/path/to/assettocorsa" --donor abarth500
@@ -16,7 +16,8 @@
       入れた Ene-1 の車とアプリを消す (このスクリプトで入れたものだけ)
   python3 tools/install_car.py --donor abarth500 --goal-line 0.00065
       ゴールラインの位置 (コース上の位置 0〜1) を、車を移す Lua アプリ (apps/lua/ene1_start) に渡す
-  --donor-model を付けると、3D モデルも借りる車のものにする (前のやり方)
+  --donor-model を付けると、3D モデルと当たり判定も借りる車のものにする (前のやり方)
+  --donor-collider を付けると、当たり判定だけ借りる車のものにする (model/collider.kn5 で AC が落ちるとき)
   --dry-run を付けると、何をするかだけ表示してファイルは変えない
 
 前のバージョンは、鈴鹿のコース (--track) に CSP のコースのスクリプトを入れ、surfaces.ini を書き換えていた
@@ -280,6 +281,10 @@ def install(args, ac):
         raise SystemExit(f'{donor} に 3D モデル (.kn5) がありません')
     own = {c: os.path.join(MODEL_DIR, f'{c}.kn5') for c in args.car}
     own = {c: f for c, f in own.items() if os.path.exists(f) and not args.donor_model}
+    # 当たり判定もチームのカウルから作ったもの (model/collider.kn5) を使う。--donor-collider なら借りる
+    own_collider = os.path.join(MODEL_DIR, 'collider.kn5')
+    if not own or args.donor_collider or not os.path.exists(own_collider):
+        own_collider = None
 
     plan = Plan(args.dry_run)
     for car_id in args.car:
@@ -303,10 +308,14 @@ def install(args, ac):
         plan.copytree(os.path.join(src, 'ui'), os.path.join(dst, 'ui'))
         plan.copytree(os.path.join(src, 'skins'), os.path.join(dst, 'skins'))
         # 2. 3D モデル (名前を車の名前にする。data/lods.ini がこの名前を読む)
-        #    model/ にチームのモデルがあればそれを使う (当たり判定・影は借りる)
+        #    model/ にチームのモデルがあればそれを使う (当たり判定も model/ のもの。影は借りる)
         plan.copy(own.get(car_id, os.path.join(donor, kn5)), os.path.join(dst, f'{car_id}.kn5'))
+        if car_id in own and own_collider:
+            plan.copy(own_collider, os.path.join(dst, 'collider.kn5'))
         for f in ('collider.kn5', 'body_shadow.png', 'tyre_0_shadow.png', 'tyre_1_shadow.png',
                   'tyre_2_shadow.png', 'tyre_3_shadow.png'):
+            if f == 'collider.kn5' and car_id in own and own_collider:
+                continue
             if os.path.exists(os.path.join(donor, f)):
                 plan.copy(os.path.join(donor, f), os.path.join(dst, f))
         if car_id not in own and os.path.isdir(os.path.join(donor, 'texture')):
@@ -374,7 +383,8 @@ def install(args, ac):
         print('(--dry-run なので、ファイルは変えていません)')
     else:
         model = 'model/' + os.path.basename(next(iter(own.values()))) if own else f'{os.path.basename(donor)}/{kn5}'
-        print(f'入れました: {", ".join(args.car)}  (3D モデル: {model}、'
+        collider = 'model/collider.kn5' if own_collider else f'{os.path.basename(donor)}/collider.kn5'
+        print(f'入れました: {", ".join(args.car)}  (3D モデル: {model}、当たり判定: {collider}、'
               f'音: {os.path.basename(sound) if sound else "なし"})')
         print('Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
               '1 速 = 24V、2 速 = 48V です。走り出す前にシフトアップを 1 回押して 1 速に入れてください'
@@ -567,6 +577,8 @@ def main():
     ap.add_argument('--sound-donor', help='音を借りる車のフォルダ名 (省略すると --donor と同じ)')
     ap.add_argument('--car', action='append', choices=OUR_CARS, help='入れる車 (省略するとすべて)')
     ap.add_argument('--donor-model', action='store_true', help='model/ のチームの 3D モデルを使わず、借りる車のモデルを使う')
+    ap.add_argument('--donor-collider', action='store_true',
+                    help='model/collider.kn5 を使わず、借りる車の当たり判定を使う (AC が落ちるとき)')
     ap.add_argument('--skin-from-donor', action='store_true', help='借りる車の最初のスキンの絵 (テクスチャ) もコピーする')
     ap.add_argument('--no-sound', action='store_true', help='音を入れない (AC が動かないことがある。CM の Replace sound で後から入れる)')
     ap.add_argument('--track', default=DEFAULT_TRACK,

@@ -8,7 +8,9 @@
 
   - AC のフォルダは Steam (レジストリと libraryfolders.vdf) から探す。見つからなければ聞く
   - content\cars\ene1_kv40 に、このリポジトリの車のデータ (物理・UI・スキン) を入れる
-  - 3D モデル・当たり判定・ドライバーの姿勢・影・音は、自分の AC に入っているほかの車から借りる
+  - 3D モデルと当たり判定は model\ のもの (チームのカウルから作った) を使う
+  - ドライバーの姿勢・影・音は、自分の AC に入っているほかの車から借りる
+    (-DonorModel なら 3D モデルと当たり判定も、-DonorCollider なら当たり判定だけ借りる)
   - 借りた車のファイルは読むだけで変えない。借りたファイルはリポジトリには入れない
     (AC の車のファイルは配ってはいけないので、自分の PC の中でだけコピーする)
   - 可変界磁の段を出す Python アプリと、車をゴールラインの手前に移す CSP の Lua アプリも入れる
@@ -36,6 +38,8 @@ param(
     [string]$SoundDonor,
     # model\ のチームの 3D モデルを使わず、借りる車のモデルを使う
     [switch]$DonorModel,
+    # model\collider.kn5 を使わず、借りる車の当たり判定を使う (AC が落ちるとき)
+    [switch]$DonorCollider,
     # 借りる車の最初のスキンの絵 (テクスチャ) もコピーする
     [switch]$SkinFromDonor,
     # 音を入れない (AC が動かないことがある。CM の Replace sound で後から入れる)
@@ -481,6 +485,7 @@ function Install-Cars([string]$AcDir) {
     $kn5 = Get-MainKn5 $donorDir
     if (-not $kn5) { Fail "$donorDir に 3D モデル (.kn5) がありません" }
     $ownModel = $null
+    $ownColliderName = $null
 
     foreach ($carId in $OurCars) {
         $src = Join-Path $SrcCars $carId
@@ -504,7 +509,7 @@ function Install-Cars([string]$AcDir) {
         Plan-CopyTree (Join-Path $src 'ui') (Join-Path $dst 'ui')
         Plan-CopyTree (Join-Path $src 'skins') (Join-Path $dst 'skins')
         # 2. 3D モデル (名前を車の名前にする。data\lods.ini がこの名前を読む)
-        #    model\ にチームのモデルがあればそれを使う (当たり判定・影は借りる)
+        #    model\ にチームのモデルがあればそれを使う (当たり判定も model\ のもの。影は借りる)
         $own = Join-Path $ModelDir ($carId + '.kn5')
         $useOwn = (-not $DonorModel) -and (Test-Path -LiteralPath $own)
         if ($useOwn) {
@@ -513,7 +518,14 @@ function Install-Cars([string]$AcDir) {
         } else {
             Plan-Copy (Join-Path $donorDir $kn5) (Join-Path $dst ($carId + '.kn5'))
         }
+        $ownCollider = Join-Path $ModelDir 'collider.kn5'
+        $useOwnCollider = $useOwn -and (-not $DonorCollider) -and (Test-Path -LiteralPath $ownCollider)
+        if ($useOwnCollider) {
+            Plan-Copy $ownCollider (Join-Path $dst 'collider.kn5')
+            $ownColliderName = 'model\collider.kn5'
+        }
         foreach ($f in @('collider.kn5', 'body_shadow.png', 'tyre_0_shadow.png', 'tyre_1_shadow.png', 'tyre_2_shadow.png', 'tyre_3_shadow.png')) {
+            if ($useOwnCollider -and $f -eq 'collider.kn5') { continue }
             $p = Join-Path $donorDir $f
             if (Test-Path -LiteralPath $p) { Plan-Copy $p (Join-Path $dst $f) }
         }
@@ -594,8 +606,10 @@ function Install-Cars([string]$AcDir) {
         $soundName = 'なし'
         $modelName = (Split-Path -Leaf $donorDir) + '\' + $kn5
         if ($ownModel) { $modelName = $ownModel }
+        $colliderName = (Split-Path -Leaf $donorDir) + '\collider.kn5'
+        if ($ownColliderName) { $colliderName = $ownColliderName }
         if ($soundDir -and -not $NoSound) { $soundName = Split-Path -Leaf $soundDir }
-        Say ('入れました: ' + ($OurCars -join ', ') + '  (3D モデル: ' + $modelName + '、音: ' + $soundName + ')')
+        Say ('入れました: ' + ($OurCars -join ', ') + '  (3D モデル: ' + $modelName + '、当たり判定: ' + $colliderName + '、音: ' + $soundName + ')')
         Say 'Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
         Say '1 速 = 24V、2 速 = 48V です。走り出す前にシフトアップを 1 回押して 1 速に入れてください (約 52km/h で 2 速に上げ、約 47km/h より遅くなったら 1 速に戻すのがいちばん速い)。'
         Say '可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、走っているときに右のアプリのバーから開いてください。ログは apps\python\ene1_kv40\logs\ にたまります。'

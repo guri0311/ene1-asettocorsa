@@ -284,23 +284,8 @@ for wn, pos in wheels.items():
     for pn, (P, N, F), mat in wheel_parts:
         add(f'{pn}_{wn[-2:]}', wn, P + [dx, 0, 0], N, F, mat)
 
-# 当たり判定の箱 (collider.kn5)。GRAPHICS_OFFSET は効かないので、重心 (地面から 0.17m) からの位置にする
-CG_H = 0.17
-lo = np.array([P0[:, 0].min(), YMIN - CG_H, ZMIN]); hi = np.array([P0[:, 0].max(), YMAX - CG_H, ZMAX])
-bx = np.array([[lo[0] if i & 1 else hi[0], lo[1] if i & 2 else hi[1], lo[2] if i & 4 else hi[2]] for i in range(8)])
-quads = [(0, 2, 6, 4), (1, 5, 7, 3), (0, 4, 5, 1), (2, 3, 7, 6), (0, 1, 3, 2), (4, 6, 7, 5)]
-bF = []
-for q in quads:
-    bF += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
-bF = np.array(bF)
-cen = (lo + hi) / 2
-fn = np.cross(bx[bF[:, 1]] - bx[bF[:, 0]], bx[bF[:, 2]] - bx[bF[:, 0]])
-flip = np.sum(fn * (bx[bF].mean(1) - cen), 1) < 0
-bF[flip] = bF[flip][:, [0, 2, 1]]
-collider = dict(name='collider', parent='', P=bx, N=(bx - cen) / np.linalg.norm(bx - cen, axis=1, keepdims=True),
-                UV=np.zeros((8, 2)), F=bF, mat='collider')
-
-np.save(f'{OUT}/meshes.npy', np.array(meshes + [collider], dtype=object), allow_pickle=True)
+# 当たり判定 (collider.kn5) は collider.py が、できた ene1_kv40.kn5 から作る
+np.save(f'{OUT}/meshes.npy', np.array(meshes, dtype=object), allow_pickle=True)
 json.dump(dict(wheels=wheels, ZF=ZF, ZR=ZR, zmin=ZMIN, zmax=ZMAX, ymin=YMIN, ymax=YMAX,
                xmax=float(P0[:, 0].max())), open(f'{OUT}/layout.json', 'w'), indent=1)
 for m in meshes:
