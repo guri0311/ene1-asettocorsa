@@ -377,7 +377,7 @@ def install(args, ac):
         model = 'model/' + os.path.basename(next(iter(own.values()))) if own else f'{os.path.basename(donor)}/{kn5}'
         print(f'入れました: {", ".join(args.car)}  (3D モデル: {model}、'
               f'音: {os.path.basename(sound) if sound else "なし"})')
-        print('Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
+        print('Content Manager の Content → Cars に「シャチ」が出ます。気温は 20°C にしてください。'
               '1 速 = 24V、2 速 = 48V です。走り出す前にシフトアップを 1 回押して 1 速に入れてください'
               ' (約 52km/h で 2 速に上げ、約 47km/h より遅くなったら 1 速に戻すのがいちばん速い)。')
         print('可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、'
