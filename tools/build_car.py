@@ -116,7 +116,7 @@ PARAMS = {k: v for k, v, *_ in PARAM_TABLE}
 # AC の車はタイヤが 4 本なので、後輪は 2 本を 2cm 離して並べて 1 本に見立てる
 CARS = [
     {
-        'id': 'ene1_kv40', 'screen': 'Ene-1 KV-40', 'short': 'KV-40',
+        'id': 'ene1_kv40', 'screen': 'Shachi KV-40', 'short': 'SHACHI', 'ui_name': 'シャチ',
         'skin': 'default', 'skin_name': 'Ene-1 KV-40',
         'note': '3 輪 (前 2 輪で曲がり、後ろ 1 輪をチェーンで駆動)。AC では後輪を 2 本 (2cm 離す) に分けて 1 本に見立てる',
     },
@@ -1065,8 +1065,8 @@ def ui_car_json(P, car, curve, top_flat_kmh, lap_s, ers_kj):
         'ドライバー・音・当たり判定はほかの車から借りる (tools/install_car.py)。'
     )
     return json.dumps({
-        'name': car['screen'],
-        'brand': 'Ene-1',
+        'name': car['ui_name'],
+        'brand': 'ecocarproject',
         'description': desc,
         'tags': ['ene-1', 'kv-40', 'electric', 'eco', 'rwd', 'single-seater', 'japan'],
         'class': 'race',

@@ -600,7 +600,7 @@ function Install-Cars([string]$AcDir) {
         if ($ownModel) { $modelName = $ownModel }
         if ($soundDir -and -not $NoSound) { $soundName = Split-Path -Leaf $soundDir }
         Say ('入れました: ' + ($OurCars -join ', ') + '  (3D モデル: ' + $modelName + '、音: ' + $soundName + ')')
-        Say 'Content Manager の Content → Cars に「Ene-1 KV-40」が出ます。気温は 20°C にしてください。'
+        Say 'Content Manager の Content → Cars に「シャチ」が出ます。気温は 20°C にしてください。'
         Say '1 速 = 24V、2 速 = 48V です。走り出す前にシフトアップを 1 回押して 1 速に入れてください (約 52km/h で 2 速に上げ、約 47km/h より遅くなったら 1 速に戻すのがいちばん速い)。'
         Say '可変界磁の段を出すアプリ: CM の Settings → Assetto Corsa → Apps で「ene1_kv40」にチェックを入れ、走っているときに右のアプリのバーから開いてください。ログは apps\python\ene1_kv40\logs\ にたまります。'
         Say 'スタートをゴールラインの上から: CSP の Lua アプリ「Ene-1 Start」(apps\lua\ene1_start) が、セッションの始まりとピットに戻ったときに車をゴールラインの手前に移します (CSP が要る。ウィンドウを開かなくても動く)。ゴールラインの位置は rt_suzuka (レイアウト suzukagp) なら 0.00065 で、ほかのコースは -GoalLine かアプリのウィンドウで決めます。'
